@@ -1,6 +1,7 @@
 package com.jarvis.assistant
 
 import android.Manifest
+import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -25,6 +26,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -45,8 +47,12 @@ data class Message(val text: String, val fromUser: Boolean)
 fun JarvisScreen() {
     val blue = Color(0xFF00CFFF)
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val prefs = remember { context.getSharedPreferences("jarvis", Context.MODE_PRIVATE) }
+
     var active by remember { mutableStateOf(false) }
     var listening by remember { mutableStateOf(false) }
+    var thinking by remember { mutableStateOf(false) }
     var input by remember { mutableStateOf("") }
     var voice by remember { mutableStateOf<VoiceManager?>(null) }
     val messages = remember {
@@ -54,11 +60,52 @@ fun JarvisScreen() {
     }
     val listState = rememberLazyListState()
 
-    val handle: (String) -> Unit = { text ->
+    fun reply(text: String) {
+        messages.add(Message(text, false))
+        voice?.speak(text)
+    }
+
+    val handle: (String) -> Unit = handle@{ raw ->
+        val text = raw.trim()
+
+        if (text.startsWith("clave ", ignoreCase = true)) {
+            val key = text.substring(6).trim()
+            if (key.startsWith("gsk_")) {
+                prefs.edit().putString("groq_key", key).apply()
+                messages.add(Message("Clave guardada en este teléfono.", false))
+            } else {
+                messages.add(Message("Esa clave no parece válida. Debe empezar con gsk_.", false))
+            }
+            return@handle
+        }
+        if (text.equals("borrar clave", ignoreCase = true)) {
+            prefs.edit().remove("groq_key").apply()
+            messages.add(Message("Clave borrada.", false))
+            return@handle
+        }
+
         messages.add(Message(text, true))
-        val reply = CommandProcessor.process(context, text)
-        messages.add(Message(reply, false))
-        voice?.speak(reply)
+        val local = CommandProcessor.process(context, text)
+        if (local != CommandProcessor.UNKNOWN) {
+            reply(local)
+            return@handle
+        }
+
+        val key = prefs.getString("groq_key", "") ?: ""
+        if (key.isEmpty()) {
+            reply("Para conversar necesito tu clave de Groq. Escribí: clave gsk_... con tu clave.")
+            return@handle
+        }
+
+        val history = messages.takeLast(10).map {
+            (if (it.fromUser) "user" else "assistant") to it.text
+        }
+        thinking = true
+        scope.launch {
+            val answer = GroqClient.ask(key, history)
+            thinking = false
+            reply(answer)
+        }
     }
     val latestHandle by rememberUpdatedState(handle)
 
@@ -116,7 +163,7 @@ fun JarvisScreen() {
         Text("J.A.R.V.I.S.", color = blue, fontSize = 26.sp)
         Spacer(Modifier.height(8.dp))
         Box(Modifier.size(160.dp).clickable { active = !active }) {
-            JarvisCore(active || listening)
+            JarvisCore(active || listening || thinking)
         }
         Spacer(Modifier.height(8.dp))
 
@@ -134,6 +181,9 @@ fun JarvisScreen() {
             }
         }
 
+        if (thinking) {
+            Text("JARVIS está pensando...", color = blue, fontSize = 14.sp)
+        }
         Spacer(Modifier.height(8.dp))
         Button(
             onClick = { talk() },
