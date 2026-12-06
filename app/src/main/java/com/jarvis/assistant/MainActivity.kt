@@ -1,4 +1,3 @@
-
 package com.jarvis.assistant
 
 import android.os.Bundle
@@ -6,7 +5,6 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -18,6 +16,7 @@ import androidx.compose.ui.unit.sp
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        window.statusBarColor = 0xFF000000.toInt()
 
         setContent {
             JarvisScreen()
@@ -27,63 +26,30 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 fun JarvisScreen() {
-    val background = Color(0xFF050B16)
     val blue = Color(0xFF00CFFF)
+    var active by remember { mutableStateOf(false) }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(background)
+            .background(Color(0xFF02050B))
             .padding(24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
-        Text(
-            text = "J.A.R.V.I.S.",
-            color = blue,
-            fontSize = 30.sp
-        )
-
-        Spacer(modifier = Modifier.height(50.dp))
-
-        Box(
-            modifier = Modifier
-                .size(190.dp)
-                .background(Color(0xFF092A45), CircleShape),
-            contentAlignment = Alignment.Center
-        ) {
-            Text(
-                text = "J",
-                color = blue,
-                fontSize = 90.sp
-            )
-        }
-
-        Spacer(modifier = Modifier.height(35.dp))
-
-        Text(
-            text = "SYSTEM ONLINE",
-            color = blue,
-            fontSize = 16.sp
-        )
-
-        Spacer(modifier = Modifier.height(12.dp))
-
-        Text(
-            text = "Esperando comandos...",
-            color = Color.White,
-            fontSize = 14.sp
-        )
-
-        Spacer(modifier = Modifier.height(40.dp))
-
+        Text("J.A.R.V.I.S.", color = blue, fontSize = 30.sp)
+        Spacer(Modifier.height(40.dp))
+        JarvisCore(active)
+        Spacer(Modifier.height(30.dp))
+        Text(if (active) "MODO ACTIVO" else "SYSTEM ONLINE", color = blue, fontSize = 16.sp)
+        Spacer(Modifier.height(12.dp))
+        Text("Esperando comandos...", color = Color.White, fontSize = 14.sp)
+        Spacer(Modifier.height(36.dp))
         Button(
-            onClick = { },
-            colors = ButtonDefaults.buttonColors(
-                containerColor = Color(0xFF006B99)
-            )
+            onClick = { active = !active },
+            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF006B99))
         ) {
-            Text("ACTIVAR JARVIS")
+            Text(if (active) "DESACTIVAR" else "ACTIVAR JARVIS")
         }
     }
 }
