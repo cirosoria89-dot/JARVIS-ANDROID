@@ -1,4 +1,3 @@
-
 name: Build JARVIS APK
 
 on:
@@ -26,8 +25,28 @@ jobs:
         with:
           gradle-version: '8.9'
 
+      - name: Preparar firma
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/jarvis.p12"
+            echo "KEYSTORE_PATH=$RUNNER_TEMP/jarvis.p12" >> "$GITHUB_ENV"
+            echo "KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
+            echo "KEY_ALIAS=jarvis" >> "$GITHUB_ENV"
+            echo "Firma fija activada"
+          else
+            echo "Sin secretos: se usa la firma de prueba"
+          fi
+
       - name: Compilar JARVIS
         run: gradle :app:assembleDebug
+
+      - name: Mostrar firma del APK
+        run: |
+          TOOL=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner
+          "$TOOL" verify --print-certs app/build/outputs/apk/debug/*.apk | grep -i "SHA-256" || true
 
       - name: Guardar APK
         uses: actions/upload-artifact@v4
