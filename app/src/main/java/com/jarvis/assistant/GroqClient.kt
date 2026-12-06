@@ -14,25 +14,41 @@ object GroqClient {
 
     private const val API_URL = "https://api.groq.com/openai/v1/chat/completions"
 
-    private const val SYSTEM_PROMPT =
-        "Sos J.A.R.V.I.S., el asistente personal del usuario, inspirado en el de Iron Man. " +
-            "Hablás en español rioplatense, con tono educado, elegante y con un toque de ingenio. " +
+    private fun systemPrompt(userName: String): String {
+        val who = if (userName.isNotEmpty()) {
+            "El usuario se llama $userName. Dirigite a esa persona por su nombre de vez en cuando, " +
+                "sin repetirlo en cada frase. "
+        } else {
+            ""
+        }
+        return "Sos J.A.R.V.I.S., el asistente personal del usuario, inspirado en el de las películas de Iron Man. " +
+            "Hablás en español neutro y formal, tratando al usuario de usted, con la elegancia, " +
+            "la calma y la ironía sutil de ese personaje. " + who +
             "Tus respuestas se leen en voz alta: usá máximo 3 oraciones cortas, " +
             "sin listas, sin markdown y sin emojis. " +
             "Si no sabés algo o no podés consultarlo en tiempo real, decilo con honestidad."
+    }
 
-    suspend fun ask(apiKey: String, history: List<Pair<String, String>>): String =
+    suspend fun ask(
+        apiKey: String,
+        history: List<Pair<String, String>>,
+        userName: String = ""
+    ): String =
         withContext(Dispatchers.IO) {
             try {
-                call(apiKey, history)
+                call(apiKey, history, userName)
             } catch (e: Exception) {
-                "No pude conectarme. Revisá tu internet."
+                "No pude conectarme. Revise su internet."
             }
         }
 
-    private fun call(apiKey: String, history: List<Pair<String, String>>): String {
+    private fun call(
+        apiKey: String,
+        history: List<Pair<String, String>>,
+        userName: String
+    ): String {
         val messages = JSONArray()
-        messages.put(JSONObject().put("role", "system").put("content", SYSTEM_PROMPT))
+        messages.put(JSONObject().put("role", "system").put("content", systemPrompt(userName)))
         history.forEach { (role, content) ->
             messages.put(JSONObject().put("role", role).put("content", content))
         }
@@ -69,8 +85,8 @@ object GroqClient {
                         .trim()
                     answer.ifEmpty { "No tengo una respuesta para eso." }
                 }
-                code == 401 -> "La clave no es válida. Escribí: clave gsk_... con una nueva."
-                code == 429 -> "Llegué al límite gratuito de consultas. Probá más tarde."
+                code == 401 -> "La clave no es válida. Escriba: clave gsk_... con una nueva."
+                code == 429 -> "Llegué al límite gratuito de consultas. Pruebe más tarde."
                 else -> {
                     val detail = try {
                         JSONObject(text).optJSONObject("error")?.optString("message") ?: ""
