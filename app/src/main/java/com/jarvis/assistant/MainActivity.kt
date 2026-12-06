@@ -8,20 +8,26 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -35,13 +41,67 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(primary = Color(0xFF00CFFF))) {
-                JarvisScreen()
+                JarvisApp()
             }
         }
     }
 }
 
 data class Message(val text: String, val fromUser: Boolean)
+
+// Para que la voz diga "Jarvis" y no deletree las letras.
+private val NAME_REGEX = Regex("J\\.\\s?A\\.\\s?R\\.\\s?V\\.\\s?I\\.\\s?S|JARVIS", RegexOption.IGNORE_CASE)
+
+@Composable
+fun JarvisApp() {
+    var showIntro by rememberSaveable { mutableStateOf(true) }
+    Crossfade(
+        targetState = showIntro,
+        animationSpec = tween(600),
+        label = "intro"
+    ) { intro ->
+        if (intro) IntroScreen(onFinish = { showIntro = false }) else JarvisScreen()
+    }
+}
+
+@Composable
+fun ChatBubble(message: Message) {
+    val blue = Color(0xFF00CFFF)
+    val user = message.fromUser
+    val shape = RoundedCornerShape(
+        topStart = 18.dp,
+        topEnd = 18.dp,
+        bottomStart = if (user) 18.dp else 4.dp,
+        bottomEnd = if (user) 4.dp else 18.dp
+    )
+
+    Box(
+        modifier = Modifier.fillMaxWidth(),
+        contentAlignment = if (user) Alignment.CenterEnd else Alignment.CenterStart
+    ) {
+        Column(
+            modifier = Modifier
+                .widthIn(max = 300.dp)
+                .background(if (user) Color(0xFF0B3A5C) else Color(0xFF07121F), shape)
+                .border(1.dp, blue.copy(alpha = if (user) 0.6f else 0.3f), shape)
+                .padding(horizontal = 14.dp, vertical = 10.dp)
+        ) {
+            if (!user) {
+                Text(
+                    text = "JARVIS",
+                    color = blue.copy(alpha = 0.7f),
+                    fontSize = 10.sp,
+                    letterSpacing = 2.sp
+                )
+            }
+            Text(
+                text = message.text,
+                color = if (user) Color.White else Color(0xFFBFEFFF),
+                fontSize = 15.sp
+            )
+        }
+    }
+}
 
 @Composable
 fun JarvisScreen() {
@@ -62,7 +122,7 @@ fun JarvisScreen() {
 
     fun reply(text: String) {
         messages.add(Message(text, false))
-        voice?.speak(text)
+        voice?.speak(text.replace(NAME_REGEX, "Jarvis"))
     }
 
     val handle: (String) -> Unit = handle@{ raw ->
@@ -152,42 +212,65 @@ fun JarvisScreen() {
         listState.animateScrollToItem(messages.lastIndex)
     }
 
+    val status = when {
+        thinking -> "PROCESANDO..."
+        listening -> "ESCUCHANDO..."
+        else -> "SISTEMA EN LÍNEA"
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
             .background(Color(0xFF02050B))
             .safeDrawingPadding()
-            .padding(16.dp),
+            .padding(horizontal = 16.dp, vertical = 12.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Text("J.A.R.V.I.S.", color = blue, fontSize = 26.sp)
-        Spacer(Modifier.height(8.dp))
-        Box(Modifier.size(160.dp).clickable { active = !active }) {
+        Text(
+            text = "J.A.R.V.I.S.",
+            color = blue,
+            fontSize = 24.sp,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = 6.sp
+        )
+        Spacer(Modifier.height(4.dp))
+        Box(Modifier.size(150.dp).clickable { active = !active }) {
             JarvisCore(active || listening || thinking)
         }
-        Spacer(Modifier.height(8.dp))
+        Text(
+            text = status,
+            color = blue.copy(alpha = 0.8f),
+            fontSize = 11.sp,
+            letterSpacing = 3.sp
+        )
+        Spacer(Modifier.height(10.dp))
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(1.dp)
+                .background(blue.copy(alpha = 0.25f))
+        )
+        Spacer(Modifier.height(10.dp))
 
         LazyColumn(
             state = listState,
             modifier = Modifier.weight(1f).fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             items(messages) { message ->
-                Text(
-                    text = (if (message.fromUser) "Vos: " else "JARVIS: ") + message.text,
-                    color = if (message.fromUser) Color.White else blue,
-                    fontSize = 16.sp
-                )
+                ChatBubble(message)
             }
         }
 
-        if (thinking) {
-            Text("JARVIS está pensando...", color = blue, fontSize = 14.sp)
-        }
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(10.dp))
         Button(
             onClick = { talk() },
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(24.dp),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = if (listening) Color(0xFF0A7FA5) else blue,
+                contentColor = Color(0xFF02050B)
+            )
         ) {
             Text(if (listening) "ESCUCHANDO..." else "🎤 HABLAR")
         }
@@ -198,13 +281,28 @@ fun JarvisScreen() {
                 value = input,
                 onValueChange = { input = it },
                 modifier = Modifier.weight(1f),
-                placeholder = { Text("Ej.: abrí YouTube") },
+                placeholder = { Text("Escribí un comando...") },
                 singleLine = true,
+                shape = RoundedCornerShape(24.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedTextColor = Color.White,
+                    unfocusedTextColor = Color.White,
+                    cursorColor = blue,
+                    focusedBorderColor = blue,
+                    unfocusedBorderColor = blue.copy(alpha = 0.4f)
+                ),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
                 keyboardActions = KeyboardActions(onSend = { send() })
             )
             Spacer(Modifier.width(8.dp))
-            Button(onClick = { send() }) {
+            Button(
+                onClick = { send() },
+                shape = RoundedCornerShape(24.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = Color(0xFF006B99),
+                    contentColor = Color.White
+                )
+            ) {
                 Text("Enviar")
             }
         }
