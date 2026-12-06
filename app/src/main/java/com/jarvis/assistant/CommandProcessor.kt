@@ -9,6 +9,8 @@ import java.time.format.DateTimeFormatter
 
 object CommandProcessor {
 
+    const val UNKNOWN = "__UNKNOWN__"
+
     private val openCommand = Regex(
         "^(?:jarvis )?(?:abri|abre|abrir|abrime|abreme) " +
             "(?:(?:la|el) )?(?:(?:app|aplicacion) (?:de )?)?(.+)$"
@@ -20,10 +22,10 @@ object CommandProcessor {
 
         return when {
             match != null -> open(context, match.groupValues[1])
-            text.startsWith("hola") -> "Hola. ¿En qué puedo ayudarte?"
-            "hora" in text.split(" ") ->
+            text == "hola" || text == "hola jarvis" -> "Hola. ¿En qué puedo ayudarte?"
+            text == "que hora es" || text == "hora" ->
                 "Son las " + LocalTime.now().format(DateTimeFormatter.ofPattern("HH:mm"))
-            else -> "No entendí. Probá con: abrí YouTube."
+            else -> UNKNOWN
         }
     }
 
