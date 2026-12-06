@@ -196,8 +196,8 @@ object CommandProcessor {
                 Intent(Intent.ACTION_DIAL, Uri.parse("tel:$digits"))
             )
         }
-        val filter = Intent(ContactsContract.Intents.UI.FILTER_CONTACTS_ACTION)
-            .putExtra(ContactsContract.Intents.UI.FILTER_TEXT_EXTRA_KEY, target)
+        val filter = Intent("com.android.contacts.action.FILTER_CONTACTS")
+            .putExtra("com.android.contacts.extra.FILTER_TEXT", target)
         val list = Intent(Intent.ACTION_VIEW, ContactsContract.Contacts.CONTENT_URI)
         return launchFirst(
             context,
@@ -315,6 +315,4 @@ object CommandProcessor {
                 // Se prueba la siguiente opción.
             }
         }
-        return fail
-    }
-}
+        retu
