@@ -32,7 +32,9 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import java.time.LocalTime
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -50,7 +52,59 @@ class MainActivity : ComponentActivity() {
 data class Message(val text: String, val fromUser: Boolean)
 
 // Para que la voz diga "Jarvis" y no deletree las letras.
-private val NAME_REGEX = Regex("J\\.\\s?A\\.\\s?R\\.\\s?V\\.\\s?I\\.\\s?S|JARVIS", RegexOption.IGNORE_CASE)
+private val NAME_REGEX = Regex(
+    "J\\.\\s?A\\.\\s?R\\.\\s?V\\.\\s?I\\.\\s?S(?:\\.(?=,))?|JARVIS",
+    RegexOption.IGNORE_CASE
+)
+
+private val NAME_INTRO = Regex(
+    "^(?:hola )?(?:jarvis )?(?:me llamo|mi nombre es|llamame|soy|yo soy)\\s+(.+)$",
+    RegexOption.IGNORE_CASE
+)
+private val NAME_CHANGE = Regex(
+    "^(?:me llamo|mi nombre es|llamame)\\s+(.+)$",
+    RegexOption.IGNORE_CASE
+)
+private val GREETINGS_ONLY = setOf(
+    "hola", "hola jarvis", "jarvis", "buenas", "buen dia", "buenos dias",
+    "buenas tardes", "buenas noches"
+)
+
+private fun cleanName(raw: String): String? {
+    val words = raw.replace(Regex("[^\\p{L}' -]"), " ")
+        .trim()
+        .split(Regex("\\s+"))
+        .filter { it.isNotEmpty() }
+    if (words.isEmpty() || words.size > 3) return null
+    return words
+        .joinToString(" ") { w -> w.lowercase().replaceFirstChar { it.uppercase() } }
+        .take(30)
+}
+
+private fun parseName(text: String, firstRun: Boolean): String? {
+    val t = text.replace(Regex("[,.;:!¡¿?]"), " ").replace(Regex("\\s+"), " ").trim()
+    val match = (if (firstRun) NAME_INTRO else NAME_CHANGE).find(t)
+    val candidate = when {
+        match != null -> match.groupValues[1]
+        firstRun -> t
+        else -> return null
+    }
+    return cleanName(candidate)
+}
+
+private fun greeting(name: String): String {
+    val hour = LocalTime.now().hour
+    val hello = when (hour) {
+        in 6..11 -> "Buenos días"
+        in 12..19 -> "Buenas tardes"
+        else -> "Buenas noches"
+    }
+    return if (name.isEmpty()) {
+        "$hello. Soy J.A.R.V.I.S., su asistente personal. ¿Con quién tengo el honor de hablar?"
+    } else {
+        "$hello, $name. Todos los sistemas están en línea. ¿En qué puedo asistirle?"
+    }
+}
 
 @Composable
 fun JarvisApp() {
@@ -110,14 +164,13 @@ fun JarvisScreen() {
     val scope = rememberCoroutineScope()
     val prefs = remember { context.getSharedPreferences("jarvis", Context.MODE_PRIVATE) }
 
+    var userName by remember { mutableStateOf(prefs.getString("user_name", "") ?: "") }
     var active by remember { mutableStateOf(false) }
     var listening by remember { mutableStateOf(false) }
     var thinking by remember { mutableStateOf(false) }
     var input by remember { mutableStateOf("") }
     var voice by remember { mutableStateOf<VoiceManager?>(null) }
-    val messages = remember {
-        mutableStateListOf(Message("Sistema en línea. Escribí o tocá HABLAR.", false))
-    }
+    val messages = remember { mutableStateListOf(Message(greeting(userName), false)) }
     val listState = rememberLazyListState()
 
     fun reply(text: String) {
@@ -145,6 +198,38 @@ fun JarvisScreen() {
         }
 
         messages.add(Message(text, true))
+
+        // Primera vez: la respuesta es el nombre del usuario.
+        if (userName.isEmpty()) {
+            val simple = text.replace(Regex("[,.;:!¡¿?]"), "").lowercase().trim()
+            val name = if (simple in GREETINGS_ONLY) null else parseName(text, true)
+            if (name == null) {
+                reply("Disculpe, necesito saber su nombre para poder asistirle. ¿Cómo debo llamarle?")
+            } else {
+                prefs.edit().putString("user_name", name).apply()
+                userName = name
+                reply(
+                    "Un placer, $name. Estoy a su servicio. " +
+                        "Puede pedirme que abra una aplicación o consultarme lo que necesite."
+                )
+            }
+            return@handle
+        }
+
+        if (text.equals("cambiar nombre", ignoreCase = true)) {
+            prefs.edit().remove("user_name").apply()
+            userName = ""
+            reply("Por supuesto. ¿Cómo debo llamarle?")
+            return@handle
+        }
+        val newName = parseName(text, false)
+        if (newName != null) {
+            prefs.edit().putString("user_name", newName).apply()
+            userName = newName
+            reply("Entendido. A partir de ahora me dirigiré a usted como $newName.")
+            return@handle
+        }
+
         val local = CommandProcessor.process(context, text)
         if (local != CommandProcessor.UNKNOWN) {
             reply(local)
@@ -153,7 +238,7 @@ fun JarvisScreen() {
 
         val key = prefs.getString("groq_key", "") ?: ""
         if (key.isEmpty()) {
-            reply("Para conversar necesito tu clave de Groq. Escribí: clave gsk_... con tu clave.")
+            reply("Para conversar necesito su clave de Groq. Escriba: clave gsk_... con su clave.")
             return@handle
         }
 
@@ -162,7 +247,7 @@ fun JarvisScreen() {
         }
         thinking = true
         scope.launch {
-            val answer = GroqClient.ask(key, history)
+            val answer = GroqClient.ask(key, history, userName)
             thinking = false
             reply(answer)
         }
@@ -183,13 +268,21 @@ fun JarvisScreen() {
         }
     }
 
+    // JARVIS dice en voz alta su saludo al abrir la app.
+    LaunchedEffect(voice) {
+        if (voice != null) {
+            delay(1500)
+            voice?.speak(messages.first().text.replace(NAME_REGEX, "Jarvis"))
+        }
+    }
+
     val micPermission = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
         if (granted) {
             voice?.startListening()
         } else {
-            messages.add(Message("Sin permiso de micrófono no puedo escucharte.", false))
+            messages.add(Message("Sin permiso de micrófono no puedo escucharle.", false))
         }
     }
 
@@ -281,7 +374,7 @@ fun JarvisScreen() {
                 value = input,
                 onValueChange = { input = it },
                 modifier = Modifier.weight(1f),
-                placeholder = { Text("Escribí un comando...") },
+                placeholder = { Text("Escriba un comando...") },
                 singleLine = true,
                 shape = RoundedCornerShape(24.dp),
                 colors = OutlinedTextFieldDefaults.colors(
