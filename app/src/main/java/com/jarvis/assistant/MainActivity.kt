@@ -1,4 +1,3 @@
-
 package com.jarvis.assistant
 
 import android.Manifest
@@ -27,6 +26,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -487,10 +487,9 @@ fun JarvisScreen() {
             .fillMaxSize()
             .background(Color(0xFF020711))
             .safeDrawingPadding()
-            .padding(horizontal = 14.dp, vertical = 10.dp),
+            .padding(horizontal = 14.dp, vertical = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-
         // CABECERA
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -505,7 +504,6 @@ fun JarvisScreen() {
                     fontWeight = FontWeight.Bold,
                     letterSpacing = 4.sp
                 )
-
                 Text(
                     "PERSONAL AI SYSTEM",
                     color = Color(0xFF648BA5),
@@ -513,7 +511,6 @@ fun JarvisScreen() {
                     letterSpacing = 2.sp
                 )
             }
-
             Text(
                 "● ONLINE",
                 color = Color(0xFF36E6B0),
@@ -522,7 +519,7 @@ fun JarvisScreen() {
             )
         }
 
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(8.dp))
 
         // PANELES SUPERIORES
         Row(
@@ -535,7 +532,6 @@ fun JarvisScreen() {
                 "Sistema de voz",
                 Modifier.weight(1f)
             )
-
             DashboardPanel(
                 "INTELIGENCIA",
                 if (thinking) "PROCESANDO" else "DISPONIBLE",
@@ -544,17 +540,30 @@ fun JarvisScreen() {
             )
         }
 
-        Spacer(Modifier.height(4.dp))
+        // PANEL DE INFORMACIÓN DEL DISPOSITIVO
+        Spacer(Modifier.height(6.dp))
+        SystemStatusPanel()
+        Spacer(Modifier.height(6.dp))
 
         // NÚCLEO CENTRAL
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(260.dp)
-                .clickable { active = !active },
+                .height(190.dp),
             contentAlignment = Alignment.Center
         ) {
-            JarvisCore(active || listening || thinking)
+            Box(
+                modifier = Modifier.graphicsLayer {
+                    scaleX = 0.73f
+                    scaleY = 0.73f
+                }
+            ) {
+                Box(
+                    modifier = Modifier.clickable { active = !active }
+                ) {
+                    JarvisCore(active || listening || thinking)
+                }
+            }
         }
 
         Text(
@@ -564,7 +573,7 @@ fun JarvisScreen() {
             letterSpacing = 3.sp
         )
 
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(8.dp))
 
         // PANELES INFERIORES
         Row(
@@ -577,7 +586,6 @@ fun JarvisScreen() {
                 "Mensajes registrados",
                 Modifier.weight(1f)
             )
-
             DashboardPanel(
                 "NÚCLEO",
                 if (active || listening || thinking) "ACTIVO" else "EN REPOSO",
@@ -586,7 +594,7 @@ fun JarvisScreen() {
             )
         }
 
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(8.dp))
 
         // CONSOLA
         Row(
@@ -599,7 +607,6 @@ fun JarvisScreen() {
                 fontSize = 10.sp,
                 letterSpacing = 1.5.sp
             )
-
             Text(
                 "CHAT",
                 color = Color(0xFF648BA5),
@@ -621,7 +628,7 @@ fun JarvisScreen() {
             }
         }
 
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(6.dp))
 
         // BOTÓN DE VOZ
         Button(
@@ -629,11 +636,7 @@ fun JarvisScreen() {
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(14.dp),
             colors = ButtonDefaults.buttonColors(
-                containerColor = if (listening) {
-                    Color(0xFF087FA5)
-                } else {
-                    Color(0xFF00A9D6)
-                },
+                containerColor = if (listening) Color(0xFF087FA5) else Color(0xFF00A9D6),
                 contentColor = Color.White
             )
         ) {
@@ -643,7 +646,7 @@ fun JarvisScreen() {
             )
         }
 
-        Spacer(Modifier.height(7.dp))
+        Spacer(Modifier.height(5.dp))
 
         // CAMPO DE TEXTO
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -651,9 +654,7 @@ fun JarvisScreen() {
                 value = input,
                 onValueChange = { input = it },
                 modifier = Modifier.weight(1f),
-                placeholder = {
-                    Text("Escriba un comando...")
-                },
+                placeholder = { Text("Escriba un comando...") },
                 singleLine = true,
                 shape = RoundedCornerShape(14.dp),
                 colors = OutlinedTextFieldDefaults.colors(
@@ -663,12 +664,8 @@ fun JarvisScreen() {
                     focusedBorderColor = blue,
                     unfocusedBorderColor = blue.copy(alpha = 0.4f)
                 ),
-                keyboardOptions = KeyboardOptions(
-                    imeAction = ImeAction.Send
-                ),
-                keyboardActions = KeyboardActions(
-                    onSend = { send() }
-                )
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                keyboardActions = KeyboardActions(onSend = { send() })
             )
 
             Spacer(Modifier.width(7.dp))
@@ -676,9 +673,7 @@ fun JarvisScreen() {
             Button(
                 onClick = { send() },
                 shape = RoundedCornerShape(14.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = Color(0xFF07547B)
-                )
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF07547B))
             ) {
                 Text("Enviar")
             }
