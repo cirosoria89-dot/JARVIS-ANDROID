@@ -178,6 +178,22 @@ fun JarvisScreen() {
         voice?.speak(text.replace(NAME_REGEX, "Jarvis"))
     }
 
+    var pendingCall by remember { mutableStateOf<String?>(null) }
+    val callPermissions = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { _ ->
+        val command = pendingCall
+        pendingCall = null
+        if (command != null) {
+            val answer = CommandProcessor.process(context, command)
+            if (answer == CallHelper.NEEDS_PERMISSION) {
+                reply("Sin esos permisos no puedo llamar a sus contactos.")
+            } else {
+                reply(answer)
+            }
+        }
+    }
+
     val handle: (String) -> Unit = handle@{ raw ->
         val text = raw.trim()
 
@@ -231,6 +247,13 @@ fun JarvisScreen() {
         }
 
         val local = CommandProcessor.process(context, text)
+        if (local == CallHelper.NEEDS_PERMISSION) {
+            pendingCall = text
+            callPermissions.launch(
+                arrayOf(Manifest.permission.READ_CONTACTS, Manifest.permission.CALL_PHONE)
+            )
+            return@handle
+        }
         if (local != CommandProcessor.UNKNOWN) {
             reply(local)
             return@handle
