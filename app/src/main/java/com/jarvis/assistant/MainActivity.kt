@@ -178,6 +178,13 @@ fun JarvisScreen() {
         voice?.speak(text.replace(NAME_REGEX, "Jarvis"))
     }
 
+    val flow = remember { MessageFlow(context) }
+    flow.reply = { text -> reply(text) }
+    val messagePermissions = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { _ -> flow.onPermissionsResult() }
+    flow.requestPermissions = { perms -> messagePermissions.launch(perms) }
+
     var pendingCall by remember { mutableStateOf<String?>(null) }
     val callPermissions = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -245,6 +252,8 @@ fun JarvisScreen() {
             reply("Entendido. A partir de ahora me dirigiré a usted como $newName.")
             return@handle
         }
+
+        if (flow.handle(text)) return@handle
 
         val local = CommandProcessor.process(context, text)
         if (local == CallHelper.NEEDS_PERMISSION) {
