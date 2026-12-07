@@ -3,7 +3,7 @@ name: Build JARVIS APK
 on:
   workflow_dispatch:
   push:
-  branches:
+    branches:
     - main
     - system-status-panel
 
