@@ -1,3 +1,4 @@
+
 package com.jarvis.assistant
 
 import android.Manifest
@@ -39,10 +40,17 @@ import java.time.LocalTime
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        window.statusBarColor = 0xFF000000.toInt()
+        window.statusBarColor = 0xFF020711.toInt()
+        window.navigationBarColor = 0xFF020711.toInt()
 
         setContent {
-            MaterialTheme(colorScheme = darkColorScheme(primary = Color(0xFF00CFFF))) {
+            MaterialTheme(
+                colorScheme = darkColorScheme(
+                    primary = Color(0xFF00CFFF),
+                    background = Color(0xFF020711),
+                    surface = Color(0xFF0A1928)
+                )
+            ) {
                 JarvisApp()
             }
         }
@@ -51,7 +59,6 @@ class MainActivity : ComponentActivity() {
 
 data class Message(val text: String, val fromUser: Boolean)
 
-// Para que la voz diga "Jarvis" y no deletree las letras.
 private val NAME_REGEX = Regex(
     "J\\.\\s?A\\.\\s?R\\.\\s?V\\.\\s?I\\.\\s?S(?:\\.(?=,))?|JARVIS",
     RegexOption.IGNORE_CASE
@@ -61,13 +68,15 @@ private val NAME_INTRO = Regex(
     "^(?:hola )?(?:jarvis )?(?:me llamo|mi nombre es|llamame|soy|yo soy)\\s+(.+)$",
     RegexOption.IGNORE_CASE
 )
+
 private val NAME_CHANGE = Regex(
     "^(?:me llamo|mi nombre es|llamame)\\s+(.+)$",
     RegexOption.IGNORE_CASE
 )
+
 private val GREETINGS_ONLY = setOf(
-    "hola", "hola jarvis", "jarvis", "buenas", "buen dia", "buenos dias",
-    "buenas tardes", "buenas noches"
+    "hola", "hola jarvis", "jarvis", "buenas", "buen dia",
+    "buenos dias", "buenas tardes", "buenas noches"
 )
 
 private fun cleanName(raw: String): String? {
@@ -75,30 +84,39 @@ private fun cleanName(raw: String): String? {
         .trim()
         .split(Regex("\\s+"))
         .filter { it.isNotEmpty() }
+
     if (words.isEmpty() || words.size > 3) return null
-    return words
-        .joinToString(" ") { w -> w.lowercase().replaceFirstChar { it.uppercase() } }
-        .take(30)
+
+    return words.joinToString(" ") { w ->
+        w.lowercase().replaceFirstChar { it.uppercase() }
+    }.take(30)
 }
 
 private fun parseName(text: String, firstRun: Boolean): String? {
-    val t = text.replace(Regex("[,.;:!¡¿?]"), " ").replace(Regex("\\s+"), " ").trim()
+    val t = text.replace(Regex("[,.;:!¡¿?]"), " ")
+        .replace(Regex("\\s+"), " ")
+        .trim()
+
     val match = (if (firstRun) NAME_INTRO else NAME_CHANGE).find(t)
+
     val candidate = when {
         match != null -> match.groupValues[1]
         firstRun -> t
         else -> return null
     }
+
     return cleanName(candidate)
 }
 
 private fun greeting(name: String): String {
     val hour = LocalTime.now().hour
+
     val hello = when (hour) {
         in 6..11 -> "Buenos días"
         in 12..19 -> "Buenas tardes"
         else -> "Buenas noches"
     }
+
     return if (name.isEmpty()) {
         "$hello. Soy J.A.R.V.I.S., su asistente personal. ¿Con quién tengo el honor de hablar?"
     } else {
@@ -109,12 +127,17 @@ private fun greeting(name: String): String {
 @Composable
 fun JarvisApp() {
     var showIntro by rememberSaveable { mutableStateOf(true) }
+
     Crossfade(
         targetState = showIntro,
         animationSpec = tween(600),
         label = "intro"
     ) { intro ->
-        if (intro) IntroScreen(onFinish = { showIntro = false }) else JarvisScreen()
+        if (intro) {
+            IntroScreen(onFinish = { showIntro = false })
+        } else {
+            JarvisScreen()
+        }
     }
 }
 
@@ -122,6 +145,7 @@ fun JarvisApp() {
 fun ChatBubble(message: Message) {
     val blue = Color(0xFF00CFFF)
     val user = message.fromUser
+
     val shape = RoundedCornerShape(
         topStart = 18.dp,
         topEnd = 18.dp,
@@ -136,8 +160,16 @@ fun ChatBubble(message: Message) {
         Column(
             modifier = Modifier
                 .widthIn(max = 300.dp)
-                .background(if (user) Color(0xFF0B3A5C) else Color(0xFF07121F), shape)
-                .border(1.dp, blue.copy(alpha = if (user) 0.6f else 0.3f), shape)
+                .background(
+                    if (user) Color(0xFF0B3A5C)
+                    else Color(0xFF07121F),
+                    shape
+                )
+                .border(
+                    1.dp,
+                    blue.copy(alpha = if (user) 0.6f else 0.3f),
+                    shape
+                )
                 .padding(horizontal = 14.dp, vertical = 10.dp)
         ) {
             if (!user) {
@@ -148,6 +180,7 @@ fun ChatBubble(message: Message) {
                     letterSpacing = 2.sp
                 )
             }
+
             Text(
                 text = message.text,
                 color = if (user) Color.White else Color(0xFFBFEFFF),
@@ -158,19 +191,75 @@ fun ChatBubble(message: Message) {
 }
 
 @Composable
+fun DashboardPanel(
+    title: String,
+    value: String,
+    detail: String,
+    modifier: Modifier = Modifier
+) {
+    val blue = Color(0xFF00CFFF)
+
+    Column(
+        modifier = modifier
+            .background(
+                Color(0xFF0A1928),
+                RoundedCornerShape(14.dp)
+            )
+            .border(
+                1.dp,
+                blue.copy(alpha = 0.30f),
+                RoundedCornerShape(14.dp)
+            )
+            .padding(12.dp)
+    ) {
+        Text(
+            title,
+            color = blue,
+            fontSize = 10.sp,
+            letterSpacing = 1.5.sp
+        )
+
+        Spacer(Modifier.height(5.dp))
+
+        Text(
+            value,
+            color = Color.White,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Bold
+        )
+
+        Text(
+            detail,
+            color = Color(0xFF8BAFC2),
+            fontSize = 10.sp
+        )
+    }
+}
+
+@Composable
 fun JarvisScreen() {
     val blue = Color(0xFF00CFFF)
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val prefs = remember { context.getSharedPreferences("jarvis", Context.MODE_PRIVATE) }
 
-    var userName by remember { mutableStateOf(prefs.getString("user_name", "") ?: "") }
+    val prefs = remember {
+        context.getSharedPreferences("jarvis", Context.MODE_PRIVATE)
+    }
+
+    var userName by remember {
+        mutableStateOf(prefs.getString("user_name", "") ?: "")
+    }
+
     var active by remember { mutableStateOf(false) }
     var listening by remember { mutableStateOf(false) }
     var thinking by remember { mutableStateOf(false) }
     var input by remember { mutableStateOf("") }
     var voice by remember { mutableStateOf<VoiceManager?>(null) }
-    val messages = remember { mutableStateListOf(Message(greeting(userName), false)) }
+
+    val messages = remember {
+        mutableStateListOf(Message(greeting(userName), false))
+    }
+
     val listState = rememberLazyListState()
 
     fun reply(text: String) {
@@ -180,19 +269,28 @@ fun JarvisScreen() {
 
     val flow = remember { MessageFlow(context) }
     flow.reply = { text -> reply(text) }
+
     val messagePermissions = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
-    ) { _ -> flow.onPermissionsResult() }
-    flow.requestPermissions = { perms -> messagePermissions.launch(perms) }
+    ) {
+        flow.onPermissionsResult()
+    }
+
+    flow.requestPermissions = { perms ->
+        messagePermissions.launch(perms)
+    }
 
     var pendingCall by remember { mutableStateOf<String?>(null) }
+
     val callPermissions = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
-    ) { _ ->
+    ) {
         val command = pendingCall
         pendingCall = null
+
         if (command != null) {
             val answer = CommandProcessor.process(context, command)
+
             if (answer == CallHelper.NEEDS_PERMISSION) {
                 reply("Sin esos permisos no puedo llamar a sus contactos.")
             } else {
@@ -206,14 +304,18 @@ fun JarvisScreen() {
 
         if (text.startsWith("clave ", ignoreCase = true)) {
             val key = text.substring(6).trim()
+
             if (key.startsWith("gsk_")) {
                 prefs.edit().putString("groq_key", key).apply()
                 messages.add(Message("Clave guardada en este teléfono.", false))
             } else {
-                messages.add(Message("Esa clave no parece válida. Debe empezar con gsk_.", false))
+                messages.add(
+                    Message("Esa clave no parece válida. Debe empezar con gsk_.", false)
+                )
             }
             return@handle
         }
+
         if (text.equals("borrar clave", ignoreCase = true)) {
             prefs.edit().remove("groq_key").apply()
             messages.add(Message("Clave borrada.", false))
@@ -222,15 +324,26 @@ fun JarvisScreen() {
 
         messages.add(Message(text, true))
 
-        // Primera vez: la respuesta es el nombre del usuario.
         if (userName.isEmpty()) {
-            val simple = text.replace(Regex("[,.;:!¡¿?]"), "").lowercase().trim()
-            val name = if (simple in GREETINGS_ONLY) null else parseName(text, true)
+            val simple = text
+                .replace(Regex("[,.;:!¡¿?]"), "")
+                .lowercase()
+                .trim()
+
+            val name = if (simple in GREETINGS_ONLY) {
+                null
+            } else {
+                parseName(text, true)
+            }
+
             if (name == null) {
-                reply("Disculpe, necesito saber su nombre para poder asistirle. ¿Cómo debo llamarle?")
+                reply(
+                    "Disculpe, necesito saber su nombre para poder asistirle. ¿Cómo debo llamarle?"
+                )
             } else {
                 prefs.edit().putString("user_name", name).apply()
                 userName = name
+
                 reply(
                     "Un placer, $name. Estoy a su servicio. " +
                         "Puede pedirme que abra una aplicación o consultarme lo que necesite."
@@ -245,7 +358,9 @@ fun JarvisScreen() {
             reply("Por supuesto. ¿Cómo debo llamarle?")
             return@handle
         }
+
         val newName = parseName(text, false)
+
         if (newName != null) {
             prefs.edit().putString("user_name", newName).apply()
             userName = newName
@@ -256,34 +371,47 @@ fun JarvisScreen() {
         if (flow.handle(text)) return@handle
 
         val local = CommandProcessor.process(context, text)
+
         if (local == CallHelper.NEEDS_PERMISSION) {
             pendingCall = text
+
             callPermissions.launch(
-                arrayOf(Manifest.permission.READ_CONTACTS, Manifest.permission.CALL_PHONE)
+                arrayOf(
+                    Manifest.permission.READ_CONTACTS,
+                    Manifest.permission.CALL_PHONE
+                )
             )
             return@handle
         }
+
         if (local != CommandProcessor.UNKNOWN) {
             reply(local)
             return@handle
         }
 
         val key = prefs.getString("groq_key", "") ?: ""
+
         if (key.isEmpty()) {
-            reply("Para conversar necesito su clave de Groq. Escriba: clave gsk_... con su clave.")
+            reply(
+                "Para conversar necesito su clave de Groq. " +
+                    "Escriba: clave gsk_... con su clave."
+            )
             return@handle
         }
 
         val history = messages.takeLast(10).map {
             (if (it.fromUser) "user" else "assistant") to it.text
         }
+
         thinking = true
+
         scope.launch {
             val answer = GroqClient.ask(key, history, userName)
             thinking = false
             reply(answer)
         }
     }
+
     val latestHandle by rememberUpdatedState(handle)
 
     DisposableEffect(Unit) {
@@ -293,14 +421,15 @@ fun JarvisScreen() {
             onResult = { latestHandle(it) },
             onError = { messages.add(Message(it, false)) }
         )
+
         voice = manager
+
         onDispose {
             manager.destroy()
             voice = null
         }
     }
 
-    // JARVIS dice en voz alta su saludo al abrir la app.
     LaunchedEffect(voice) {
         if (voice != null) {
             delay(1500)
@@ -314,27 +443,37 @@ fun JarvisScreen() {
         if (granted) {
             voice?.startListening()
         } else {
-            messages.add(Message("Sin permiso de micrófono no puedo escucharle.", false))
+            messages.add(
+                Message("Sin permiso de micrófono no puedo escucharle.", false)
+            )
         }
     }
 
     fun talk() {
         val allowed = ContextCompat.checkSelfPermission(
-            context, Manifest.permission.RECORD_AUDIO
+            context,
+            Manifest.permission.RECORD_AUDIO
         ) == PackageManager.PERMISSION_GRANTED
-        if (allowed) voice?.startListening()
-        else micPermission.launch(Manifest.permission.RECORD_AUDIO)
+
+        if (allowed) {
+            voice?.startListening()
+        } else {
+            micPermission.launch(Manifest.permission.RECORD_AUDIO)
+        }
     }
 
     fun send() {
         val command = input.trim()
         if (command.isEmpty()) return
+
         input = ""
         handle(command)
     }
 
     LaunchedEffect(messages.size) {
-        listState.animateScrollToItem(messages.lastIndex)
+        if (messages.isNotEmpty()) {
+            listState.animateScrollToItem(messages.lastIndex)
+        }
     }
 
     val status = when {
@@ -346,40 +485,135 @@ fun JarvisScreen() {
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xFF02050B))
+            .background(Color(0xFF020711))
             .safeDrawingPadding()
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(horizontal = 14.dp, vertical = 10.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Text(
-            text = "J.A.R.V.I.S.",
-            color = blue,
-            fontSize = 24.sp,
-            fontWeight = FontWeight.Bold,
-            letterSpacing = 6.sp
-        )
+
+        // CABECERA
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column {
+                Text(
+                    "J.A.R.V.I.S.",
+                    color = blue,
+                    fontSize = 25.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 4.sp
+                )
+
+                Text(
+                    "PERSONAL AI SYSTEM",
+                    color = Color(0xFF648BA5),
+                    fontSize = 9.sp,
+                    letterSpacing = 2.sp
+                )
+            }
+
+            Text(
+                "● ONLINE",
+                color = Color(0xFF36E6B0),
+                fontSize = 11.sp,
+                letterSpacing = 1.sp
+            )
+        }
+
+        Spacer(Modifier.height(12.dp))
+
+        // PANELES SUPERIORES
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            DashboardPanel(
+                "RECONOCIMIENTO",
+                if (listening) "ESCUCHANDO" else "EN ESPERA",
+                "Sistema de voz",
+                Modifier.weight(1f)
+            )
+
+            DashboardPanel(
+                "INTELIGENCIA",
+                if (thinking) "PROCESANDO" else "DISPONIBLE",
+                "Motor de respuestas",
+                Modifier.weight(1f)
+            )
+        }
+
         Spacer(Modifier.height(4.dp))
-        Box(Modifier.size(150.dp).clickable { active = !active }) {
+
+        // NÚCLEO CENTRAL
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(260.dp)
+                .clickable { active = !active },
+            contentAlignment = Alignment.Center
+        ) {
             JarvisCore(active || listening || thinking)
         }
+
         Text(
-            text = status,
-            color = blue.copy(alpha = 0.8f),
+            status,
+            color = blue,
             fontSize = 11.sp,
             letterSpacing = 3.sp
         )
-        Spacer(Modifier.height(10.dp))
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .height(1.dp)
-                .background(blue.copy(alpha = 0.25f))
-        )
-        Spacer(Modifier.height(10.dp))
+
+        Spacer(Modifier.height(12.dp))
+
+        // PANELES INFERIORES
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            DashboardPanel(
+                "CONVERSACIÓN",
+                "${messages.size}",
+                "Mensajes registrados",
+                Modifier.weight(1f)
+            )
+
+            DashboardPanel(
+                "NÚCLEO",
+                if (active || listening || thinking) "ACTIVO" else "EN REPOSO",
+                "Estado visual",
+                Modifier.weight(1f)
+            )
+        }
+
+        Spacer(Modifier.height(12.dp))
+
+        // CONSOLA
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                "CONSOLA DE COMUNICACIÓN",
+                color = blue,
+                fontSize = 10.sp,
+                letterSpacing = 1.5.sp
+            )
+
+            Text(
+                "CHAT",
+                color = Color(0xFF648BA5),
+                fontSize = 10.sp
+            )
+        }
+
+        Spacer(Modifier.height(6.dp))
 
         LazyColumn(
             state = listState,
-            modifier = Modifier.weight(1f).fillMaxWidth(),
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             items(messages) { message ->
@@ -387,28 +621,41 @@ fun JarvisScreen() {
             }
         }
 
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(8.dp))
+
+        // BOTÓN DE VOZ
         Button(
             onClick = { talk() },
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(24.dp),
+            shape = RoundedCornerShape(14.dp),
             colors = ButtonDefaults.buttonColors(
-                containerColor = if (listening) Color(0xFF0A7FA5) else blue,
-                contentColor = Color(0xFF02050B)
+                containerColor = if (listening) {
+                    Color(0xFF087FA5)
+                } else {
+                    Color(0xFF00A9D6)
+                },
+                contentColor = Color.White
             )
         ) {
-            Text(if (listening) "ESCUCHANDO..." else "🎤 HABLAR")
+            Text(
+                if (listening) "ESCUCHANDO..." else "🎤  ACTIVAR VOZ",
+                letterSpacing = 1.sp
+            )
         }
-        Spacer(Modifier.height(8.dp))
 
+        Spacer(Modifier.height(7.dp))
+
+        // CAMPO DE TEXTO
         Row(verticalAlignment = Alignment.CenterVertically) {
             OutlinedTextField(
                 value = input,
                 onValueChange = { input = it },
                 modifier = Modifier.weight(1f),
-                placeholder = { Text("Escriba un comando...") },
+                placeholder = {
+                    Text("Escriba un comando...")
+                },
                 singleLine = true,
-                shape = RoundedCornerShape(24.dp),
+                shape = RoundedCornerShape(14.dp),
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedTextColor = Color.White,
                     unfocusedTextColor = Color.White,
@@ -416,16 +663,21 @@ fun JarvisScreen() {
                     focusedBorderColor = blue,
                     unfocusedBorderColor = blue.copy(alpha = 0.4f)
                 ),
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                keyboardActions = KeyboardActions(onSend = { send() })
+                keyboardOptions = KeyboardOptions(
+                    imeAction = ImeAction.Send
+                ),
+                keyboardActions = KeyboardActions(
+                    onSend = { send() }
+                )
             )
-            Spacer(Modifier.width(8.dp))
+
+            Spacer(Modifier.width(7.dp))
+
             Button(
                 onClick = { send() },
-                shape = RoundedCornerShape(24.dp),
+                shape = RoundedCornerShape(14.dp),
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = Color(0xFF006B99),
-                    contentColor = Color.White
+                    containerColor = Color(0xFF07547B)
                 )
             ) {
                 Text("Enviar")
