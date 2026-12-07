@@ -62,7 +62,7 @@ object CommandProcessor {
             "linterna" in words -> torch(context, words)
             "temporizador" in words || "timer" in words -> timer(context, text)
             alarmMatch != null -> setAlarm(context, text, alarmMatch)
-            callMatch != null -> call(context, callMatch.groupValues[1])
+            callMatch != null -> CallHelper.call(context, callMatch.groupValues[1])
             mapMatch != null -> maps(context, mapMatch.groupValues[1])
             searchMatch != null -> search(context, searchMatch.groupValues[1])
             text.startsWith("ajustes") || text.startsWith("configuracion") -> open(context, text)
