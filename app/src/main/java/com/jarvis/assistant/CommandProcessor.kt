@@ -315,4 +315,6 @@ object CommandProcessor {
                 // Se prueba la siguiente opción.
             }
         }
-        retu
+        return fail
+    }
+}
