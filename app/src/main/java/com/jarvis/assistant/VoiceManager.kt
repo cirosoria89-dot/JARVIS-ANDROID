@@ -1,3 +1,4 @@
+
 package com.jarvis.assistant
 
 import android.content.Context
@@ -23,9 +24,17 @@ class VoiceManager(
         tts = TextToSpeech(context) { status ->
             if (status == TextToSpeech.SUCCESS) {
                 val engine = tts
-                val locales = listOf(Locale("es", "AR"), Locale("es", "ES"), Locale("es"))
-                ttsReady = engine != null && locales.any {
-                    engine.setLanguage(it) >= TextToSpeech.LANG_AVAILABLE
+
+                if (engine != null) {
+                    val language = engine.setLanguage(Locale("es", "ES"))
+
+                    if (language >= TextToSpeech.LANG_AVAILABLE) {
+                        engine.setPitch(0.82f)
+                        engine.setSpeechRate(0.88f)
+                        ttsReady = true
+                    } else {
+                        ttsReady = false
+                    }
                 }
             }
         }
@@ -33,7 +42,12 @@ class VoiceManager(
 
     fun speak(text: String) {
         if (ttsReady) {
-            tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "jarvis")
+            tts?.speak(
+                text,
+                TextToSpeech.QUEUE_FLUSH,
+                null,
+                "jarvis"
+            )
         }
     }
 
@@ -42,6 +56,7 @@ class VoiceManager(
             onError("Este teléfono no tiene reconocimiento de voz disponible.")
             return
         }
+
         tts?.stop()
 
         if (recognizer == null) {
@@ -58,6 +73,7 @@ class VoiceManager(
             putExtra(RecognizerIntent.EXTRA_LANGUAGE, "es-AR")
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false)
         }
+
         recognizer?.startListening(intent)
     }
 
@@ -80,9 +96,11 @@ class VoiceManager(
 
         override fun onResults(results: Bundle?) {
             onListening(false)
+
             val text = results
                 ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                 ?.firstOrNull()
+
             if (text.isNullOrBlank()) {
                 onError("No te escuché bien.")
             } else {
@@ -92,14 +110,23 @@ class VoiceManager(
 
         override fun onError(error: Int) {
             onListening(false)
+
             onError(
                 when (error) {
                     SpeechRecognizer.ERROR_NO_MATCH,
-                    SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "No te escuché. Probá de nuevo."
+                    SpeechRecognizer.ERROR_SPEECH_TIMEOUT ->
+                        "No te escuché. Probá de nuevo."
+
                     SpeechRecognizer.ERROR_NETWORK,
-                    SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "Necesito internet para reconocer la voz."
-                    SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Falta el permiso del micrófono."
-                    SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> "El micrófono está ocupado."
+                    SpeechRecognizer.ERROR_NETWORK_TIMEOUT ->
+                        "Necesito internet para reconocer la voz."
+
+                    SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS ->
+                        "Falta el permiso del micrófono."
+
+                    SpeechRecognizer.ERROR_RECOGNIZER_BUSY ->
+                        "El micrófono está ocupado."
+
                     else -> "Error de voz (código $error)."
                 }
             )
