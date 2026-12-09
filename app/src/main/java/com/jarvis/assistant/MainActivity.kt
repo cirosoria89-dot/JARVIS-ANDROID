@@ -250,11 +250,13 @@ fun JarvisScreen() {
         mutableStateOf(prefs.getString("user_name", "") ?: "")
     }
 
-    var active by remember { mutableStateOf(false) }
-    var listening by remember { mutableStateOf(false) }
-    var thinking by remember { mutableStateOf(false) }
+var active by remember { mutableStateOf(false) }
+var listening by remember { mutableStateOf(false) }
+var thinking by remember { mutableStateOf(false) }
+var speaking by remember { mutableStateOf(false) }
+var conversationMode by rememberSaveable { mutableStateOf(false) }
     var input by remember { mutableStateOf("") }
-    var voice by remember { mutableStateOf<VoiceManager?>(null) }
+    var voice by remember { mutableStateOf<VoiceManager?>
 
     val messages = remember {
         mutableStateListOf(Message(greeting(userName), false))
