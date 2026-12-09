@@ -27,7 +27,7 @@ class VoiceManager(
 
     private val handler = Handler(Looper.getMainLooper())
 
-    private val retryListening = Runnable {
+    private val listenAgain = Runnable {
         if (conversationMode) {
             startListeningInternal()
         }
@@ -45,104 +45,88 @@ class VoiceManager(
                         engine.setPitch(0.82f)
                         engine.setSpeechRate(0.88f)
                         ttsReady = true
+
+                        engine.setOnUtteranceProgressListener(
+                            object : UtteranceProgressListener() {
+                                override fun onStart(id: String?) {
+                                    onSpeaking(true)
+                                }
+
+                                override fun onDone(id: String?) {
+                                    handler.post {
+                                        onSpeaking(false)
+                                        scheduleListening(400)
+                                    }
+                                }
+
+                                @Deprecated("Deprecated in Java")
+                                override fun onError(id: String?) {
+                                    handler.post {
+                                        onSpeaking(false)
+                                        scheduleListening(1000)
+                                    }
+                                }
+                            }
+                        )
                     }
                 }
             }
         }
-
-        tts?.setOnUtteranceProgressListener(
-            object : UtteranceProgressListener() {
-                override fun onStart(utteranceId: String?) {
-                    handler.post {
-                        onSpeaking(true)
-                    }
-                }
-
-                override fun onDone(utteranceId: String?) {
-                    handler.post {
-                        onSpeaking(false)
-
-                        if (conversationMode) {
-                            handler.postDelayed(retryListening, 500)
-                        }
-                    }
-                }
-
-                @Deprecated("Deprecated in Java")
-                override fun onError(utteranceId: String?) {
-                    handler.post {
-                        onSpeaking(false)
-
-                        if (conversationMode) {
-                            handler.postDelayed(retryListening, 700)
-                        }
-                    }
-                }
-
-                override fun onError(
-                    utteranceId: String?,
-                    errorCode: Int
-                ) {
-                    handler.post {
-                        onSpeaking(false)
-
-                        if (conversationMode) {
-                            handler.postDelayed(retryListening, 700)
-                        }
-                    }
-                }
-            }
-        )
     }
 
     fun speak(text: String) {
-        if (ttsReady) {
-            tts?.speak(
-                text,
-                TextToSpeech.QUEUE_FLUSH,
-                null,
-                "jarvis"
-            )
-        } else if (conversationMode) {
-            handler.postDelayed(retryListening, 1000)
-        }
+        if (!ttsReady) return
+
+        handler.removeCallbacks(listenAgain)
+        onSpeaking(true)
+
+        tts?.speak(
+            text,
+            TextToSpeech.QUEUE_FLUSH,
+            null,
+            "jarvis"
+        )
     }
 
-    // Modo de voz de una sola intervención
-    fun startListening() {
-        conversationMode = false
-        handler.removeCallbacks(retryListening)
-        startListeningInternal()
-    }
-
-    // Activa la conversación continua
     fun startConversation() {
         conversationMode = true
-        handler.removeCallbacks(retryListening)
-        startListeningInternal()
+        startListening()
     }
 
-    // Desactiva la conversación continua
     fun stopConversation() {
         conversationMode = false
-        handler.removeCallbacks(retryListening)
-
+        handler.removeCallbacks(listenAgain)
         recognizer?.cancel()
-        tts?.stop()
-
         onListening(false)
         onSpeaking(false)
     }
 
-    private fun startListeningInternal() {
+    fun continueListening() {
+        scheduleListening(400)
+    }
+
+    fun startListening() {
+        handler.removeCallbacks(listenAgain)
+
         if (!SpeechRecognizer.isRecognitionAvailable(context)) {
-            conversationMode = false
             onError("Este teléfono no tiene reconocimiento de voz disponible.")
+            conversationMode = false
             return
         }
 
-        tts?.stop()
-        onSpeaking(false)
+        if (recognizer == null) {
+            recognizer = SpeechRecognizer.createSpeechRecognizer(context).apply {
+                setRecognitionListener(listener)
+            }
+        }
+
+        startListeningInternal()
+    }
+
+    private fun startListeningInternal() {
+        if (!conversationMode && recognizer == null) return
+
+        if (!SpeechRecognizer.isRecognitionAvailable(context)) return
 
         if (recognizer == null) {
             recognizer = SpeechRecognizer.createSpeechRecognizer(context).apply {
@@ -159,22 +143,29 @@ class VoiceManager(
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false)
         }
 
-        recognizer?.startListening(intent)
+        try {
+            recognizer?.startListening(intent)
+        } catch (_: Exception) {
+            scheduleListening(1200)
+        }
+    }
+
+    private fun scheduleListening(delay: Long) {
+        handler.removeCallbacks(listenAgain)
+
+        if (conversationMode) {
+            handler.postDelayed(listenAgain, delay)
+        }
     }
 
     fun destroy() {
         conversationMode = false
         handler.removeCallbacksAndMessages(null)
-
         recognizer?.destroy()
         recognizer = null
-
         tts?.stop()
         tts?.shutdown()
         tts = null
-
-        onListening(false)
-        onSpeaking(false)
     }
 
     private val listener = object : RecognitionListener {
@@ -204,11 +195,7 @@ class VoiceManager(
                 ?.firstOrNull()
 
             if (text.isNullOrBlank()) {
-                onError("No te escuché bien.")
-
-                if (conversationMode) {
-                    handler.postDelayed(retryListening, 700)
-                }
+                scheduleListening(500)
             } else {
                 onResult(text)
             }
@@ -217,38 +204,33 @@ class VoiceManager(
         override fun onError(error: Int) {
             onListening(false)
 
-            if (
-                conversationMode &&
-                (
-                    error == SpeechRecognizer.ERROR_NO_MATCH ||
-                    error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT
-                )
-            ) {
-                handler.postDelayed(retryListening, 700)
-                return
-            }
-
-            conversationMode = false
-
-            onError(
-                when (error) {
-                    SpeechRecognizer.ERROR_NO_MATCH,
-                    SpeechRecognizer.ERROR_SPEECH_TIMEOUT ->
-                        "No te escuché. Probá de nuevo."
-
-                    SpeechRecognizer.ERROR_NETWORK,
-                    SpeechRecognizer.ERROR_NETWORK_TIMEOUT ->
-                        "Necesito internet para reconocer la voz."
-
-                    SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS ->
-                        "Falta el permiso del micrófono."
-
-                    SpeechRecognizer.ERROR_RECOGNIZER_BUSY ->
-                        "El micrófono está ocupado."
-
-                    else -> "Error de voz (código $error)."
+            when (error) {
+                SpeechRecognizer.ERROR_NO_MATCH,
+                SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> {
+                    scheduleListening(500)
                 }
-            )
+
+                SpeechRecognizer.ERROR_RECOGNIZER_BUSY,
+                SpeechRecognizer.ERROR_CLIENT -> {
+                    scheduleListening(1000)
+                }
+
+                SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> {
+                    conversationMode = false
+                    onError("Falta el permiso del micrófono.")
+                }
+
+                SpeechRecognizer.ERROR_NETWORK,
+                SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> {
+                    onError("Necesito internet para reconocer la voz.")
+                    scheduleListening(2000)
+                }
+
+                else -> {
+                    onError("Error de voz (código $error).")
+                    scheduleListening(1500)
+                }
+            }
         }
     }
 }
