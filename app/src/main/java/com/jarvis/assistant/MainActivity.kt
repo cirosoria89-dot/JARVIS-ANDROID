@@ -245,4 +245,571 @@ fun JarvisScreen() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
-    val prefs = rem
+    val prefs = remember {
+        context.getSharedPreferences("jarvis", Context.MODE_PRIVATE)
+    }
+
+    var userName by remember {
+        mutableStateOf(prefs.getString("user_name", "") ?: "")
+    }
+
+    var active by remember { mutableStateOf(false) }
+    var listening by remember { mutableStateOf(false) }
+    var thinking by remember { mutableStateOf(false) }
+    var input by remember { mutableStateOf("") }
+    var voice by remember { mutableStateOf<VoiceManager?>(null) }
+    var conversationMode by remember { mutableStateOf(false) }
+    var speaking by remember { mutableStateOf(false) }
+    var awakeUntil by remember { mutableStateOf(0L) }
+    var restarts by remember { mutableStateOf(0) }
+
+    val messages = remember {
+        mutableStateListOf(Message(greeting(userName), false))
+    }
+
+    val listState = rememberLazyListState()
+
+    fun reply(text: String) {
+        messages.add(Message(text, false))
+        voice?.speak(text.replace(NAME_REGEX, "Jarvis"))
+    }
+
+    val flow = remember { MessageFlow(context) }
+    flow.reply = { text -> reply(text) }
+
+    val messagePermissions = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) {
+        flow.onPermissionsResult()
+    }
+
+    flow.requestPermissions = { perms ->
+        messagePermissions.launch(perms)
+    }
+
+    var pendingCall by remember { mutableStateOf<String?>(null) }
+
+    val callPermissions = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) {
+        val command = pendingCall
+        pendingCall = null
+
+        if (command != null) {
+            val answer = CommandProcessor.process(context, command)
+
+            if (answer == CallHelper.NEEDS_PERMISSION) {
+                reply("Sin esos permisos no puedo llamar a sus contactos.")
+            } else {
+                reply(answer)
+            }
+        }
+    }
+
+    val handle: (String) -> Unit = handle@{ raw ->
+        val text = raw.trim()
+
+        if (text.startsWith("clave ", ignoreCase = true)) {
+            val key = text.substring(6).trim()
+
+            if (key.startsWith("gsk_")) {
+                prefs.edit().putString("groq_key", key).apply()
+                messages.add(Message("Clave guardada en este teléfono.", false))
+            } else {
+                messages.add(
+                    Message("Esa clave no parece válida. Debe empezar con gsk_.", false)
+                )
+            }
+            return@handle
+        }
+
+        if (text.equals("borrar clave", ignoreCase = true)) {
+            prefs.edit().remove("groq_key").apply()
+            messages.add(Message("Clave borrada.", false))
+            return@handle
+        }
+
+        messages.add(Message(text, true))
+
+        if (userName.isEmpty()) {
+            val simple = text
+                .replace(Regex("[,.;:!¡¿?]"), "")
+                .lowercase()
+                .trim()
+
+            val name = if (simple in GREETINGS_ONLY) {
+                null
+            } else {
+                parseName(text, true)
+            }
+
+            if (name == null) {
+                reply(
+                    "Disculpe, necesito saber su nombre para poder asistirle. ¿Cómo debo llamarle?"
+                )
+            } else {
+                prefs.edit().putString("user_name", name).apply()
+                userName = name
+
+                reply(
+                    "Un placer, $name. Estoy a su servicio. " +
+                        "Puede pedirme que abra una aplicación o consultarme lo que necesite."
+                )
+            }
+            return@handle
+        }
+
+        if (text.equals("cambiar nombre", ignoreCase = true)) {
+            prefs.edit().remove("user_name").apply()
+            userName = ""
+            reply("Por supuesto. ¿Cómo debo llamarle?")
+            return@handle
+        }
+
+        val newName = parseName(text, false)
+
+        if (newName != null) {
+            prefs.edit().putString("user_name", newName).apply()
+            userName = newName
+            reply("Entendido. A partir de ahora me dirigiré a usted como $newName.")
+            return@handle
+        }
+
+        if (flow.handle(text)) return@handle
+
+        val local = CommandProcessor.process(context, text)
+
+        if (local == CallHelper.NEEDS_PERMISSION) {
+            pendingCall = text
+
+            callPermissions.launch(
+                arrayOf(
+                    Manifest.permission.READ_CONTACTS,
+                    Manifest.permission.CALL_PHONE
+                )
+            )
+            return@handle
+        }
+
+        if (local != CommandProcessor.UNKNOWN) {
+            reply(local)
+            return@handle
+        }
+
+        val key = prefs.getString("groq_key", "") ?: ""
+
+        if (key.isEmpty()) {
+            reply(
+                "Para conversar necesito su clave de Groq. " +
+                    "Escriba: clave gsk_... con su clave."
+            )
+            return@handle
+        }
+
+        val history = messages.takeLast(10).map {
+            (if (it.fromUser) "user" else "assistant") to it.text
+        }
+
+        thinking = true
+
+        scope.launch {
+            val answer = GroqClient.ask(key, history, userName)
+            thinking = false
+            reply(answer)
+        }
+    }
+
+    val latestHandle by rememberUpdatedState(handle)
+
+    // Qué hacer con lo que se escucha: en modo manos libres solo se obedece
+    // si empieza con "Jarvis" (o si habla justo después de que Jarvis respondió).
+    val onHeard: (String) -> Unit = heard@{ heardText ->
+        restarts = 0
+
+        if (!conversationMode) {
+            latestHandle(heardText)
+            return@heard
+        }
+
+        val now = System.currentTimeMillis()
+        val wake = WakeWord.extract(heardText)
+
+        if (wake == null && now > awakeUntil) {
+            // Ruido o conversación ajena: se ignora y se sigue escuchando.
+            voice?.continueListening()
+            return@heard
+        }
+
+        val command = wake ?: heardText
+
+        if (WakeWord.isStop(command)) {
+            conversationMode = false
+            voice?.stopConversation()
+            reply("Escucha continua desactivada.")
+            return@heard
+        }
+
+        if (command.isEmpty()) {
+            reply("Dígame.")
+            return@heard
+        }
+
+        latestHandle(command)
+    }
+    val latestHeard by rememberUpdatedState(onHeard)
+
+    DisposableEffect(Unit) {
+        val manager = VoiceManager(
+            context = context,
+            onListening = {
+                listening = it
+                if (it) restarts = 0
+            },
+            onResult = { latestHeard(it) },
+            onError = { messages.add(Message(it, false)) },
+            onSpeaking = {
+                speaking = it
+                if (!it) awakeUntil = System.currentTimeMillis() + 8000
+            }
+        )
+
+        voice = manager
+
+        onDispose {
+            manager.destroy()
+            voice = null
+        }
+    }
+
+    LaunchedEffect(voice) {
+        if (voice != null) {
+            delay(1500)
+            voice?.speak(messages.first().text.replace(NAME_REGEX, "Jarvis"))
+        }
+    }
+
+    fun startConversationMode() {
+        conversationMode = true
+        restarts = 0
+        awakeUntil = 0L
+        messages.add(
+            Message(
+                "Escucha continua activada. Diga \"Jarvis\" seguido de su orden. " +
+                    "Para terminar diga \"Jarvis, deja de escuchar\".",
+                false
+            )
+        )
+        voice?.startConversation()
+    }
+
+    val conversationPermission = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            startConversationMode()
+        } else {
+            messages.add(
+                Message("Sin permiso de micrófono no puedo escucharle.", false)
+            )
+        }
+    }
+
+    fun toggleConversation() {
+        if (conversationMode) {
+            conversationMode = false
+            voice?.stopConversation()
+            messages.add(Message("Escucha continua desactivada.", false))
+            return
+        }
+
+        val allowed = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.RECORD_AUDIO
+        ) == PackageManager.PERMISSION_GRANTED
+
+        if (allowed) {
+            startConversationMode()
+        } else {
+            conversationPermission.launch(Manifest.permission.RECORD_AUDIO)
+        }
+    }
+
+    // Red de seguridad: si la escucha se detiene sola, se reactiva.
+    LaunchedEffect(conversationMode, listening, speaking, thinking) {
+        if (conversationMode && !listening && !speaking && !thinking) {
+            delay(2500)
+            restarts += 1
+            if (restarts > 8) {
+                conversationMode = false
+                voice?.stopConversation()
+                messages.add(
+                    Message(
+                        "Desactivé la escucha continua porque no logro mantener el micrófono.",
+                        false
+                    )
+                )
+            } else {
+                voice?.continueListening()
+            }
+        }
+    }
+
+    // La pantalla no se apaga mientras escucha.
+    val view = LocalView.current
+    DisposableEffect(conversationMode) {
+        view.keepScreenOn = conversationMode
+        onDispose { view.keepScreenOn = false }
+    }
+
+    // Si la app sale de pantalla, la escucha continua se apaga (Android no permite el micrófono atrás).
+    DisposableEffect(Unit) {
+        val owner = context as? LifecycleOwner
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP && conversationMode) {
+                conversationMode = false
+                voice?.stopConversation()
+            }
+        }
+        owner?.lifecycle?.addObserver(observer)
+        onDispose { owner?.lifecycle?.removeObserver(observer) }
+    }
+
+    fun send() {
+        val command = input.trim()
+        if (command.isEmpty()) return
+
+        input = ""
+        handle(command)
+    }
+
+    LaunchedEffect(messages.size) {
+        if (messages.isNotEmpty()) {
+            listState.animateScrollToItem(messages.lastIndex)
+        }
+    }
+
+    val status = when {
+        thinking -> "PROCESANDO..."
+        listening -> "ESCUCHANDO..."
+        speaking -> "HABLANDO..."
+        conversationMode -> "MODO CONVERSACIÓN"
+        else -> "SISTEMA EN LÍNEA"
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color(0xFF020711))
+            .safeDrawingPadding()
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+
+        // CABECERA
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column {
+                Text(
+                    "J.A.R.V.I.S.",
+                    color = blue,
+                    fontSize = 25.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 4.sp
+                )
+
+                Text(
+                    "PERSONAL AI SYSTEM",
+                    color = Color(0xFF648BA5),
+                    fontSize = 9.sp,
+                    letterSpacing = 2.sp
+                )
+            }
+
+            Text(
+                "● ONLINE",
+                color = Color(0xFF36E6B0),
+                fontSize = 11.sp,
+                letterSpacing = 1.sp
+            )
+        }
+
+        Spacer(Modifier.height(10.dp))
+
+        // ESTADO DEL SISTEMA
+        SystemStatusPanel()
+
+        Spacer(Modifier.height(8.dp))
+
+        // PANELES SUPERIORES
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            DashboardPanel(
+                "RECONOCIMIENTO",
+                when {
+                    listening -> "ESCUCHANDO"
+                    speaking -> "HABLANDO"
+                    conversationMode -> "CONVERSANDO"
+                    else -> "EN ESPERA"
+                },
+                "Sistema de voz",
+                Modifier.weight(1f)
+            )
+
+            DashboardPanel(
+                "INTELIGENCIA",
+                if (thinking) "PROCESANDO" else "DISPONIBLE",
+                "Motor de respuestas",
+                Modifier.weight(1f)
+            )
+        }
+
+        Spacer(Modifier.height(4.dp))
+
+        // NÚCLEO CENTRAL
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(210.dp)
+                .clickable { active = !active },
+            contentAlignment = Alignment.Center
+        ) {
+            JarvisCore(active || listening || thinking)
+        }
+
+        Text(
+            status,
+            color = blue,
+            fontSize = 11.sp,
+            letterSpacing = 3.sp
+        )
+
+        Spacer(Modifier.height(12.dp))
+
+        // PANELES INFERIORES
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            DashboardPanel(
+                "CONVERSACIÓN",
+                "${messages.size}",
+                "Mensajes registrados",
+                Modifier.weight(1f)
+            )
+
+            DashboardPanel(
+                "NÚCLEO",
+                if (active || listening || thinking) "ACTIVO" else "EN REPOSO",
+                "Estado visual",
+                Modifier.weight(1f)
+            )
+        }
+
+        Spacer(Modifier.height(12.dp))
+
+        // CONSOLA
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                "CONSOLA DE COMUNICACIÓN",
+                color = blue,
+                fontSize = 10.sp,
+                letterSpacing = 1.5.sp
+            )
+
+            Text(
+                "CHAT",
+                color = Color(0xFF648BA5),
+                fontSize = 10.sp
+            )
+        }
+
+        Spacer(Modifier.height(6.dp))
+
+        LazyColumn(
+            state = listState,
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            items(messages) { message ->
+                ChatBubble(message)
+            }
+        }
+
+        Spacer(Modifier.height(8.dp))
+
+        // BOTÓN DEL MODO CONVERSACIÓN
+        Button(
+            onClick = { toggleConversation() },
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(14.dp),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = if (conversationMode) {
+                    Color(0xFFB83232)
+                } else {
+                    Color(0xFF00A9D6)
+                },
+                contentColor = Color.White
+            )
+        ) {
+            Text(
+                if (conversationMode) {
+                    "⏹  DETENER ESCUCHA"
+                } else {
+                    "🎤  ACTIVAR MODO CONVERSACIÓN"
+                },
+                letterSpacing = 1.sp
+            )
+        }
+
+        Spacer(Modifier.height(7.dp))
+
+        // CAMPO DE TEXTO
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            OutlinedTextField(
+                value = input,
+                onValueChange = { input = it },
+                modifier = Modifier.weight(1f),
+                placeholder = {
+                    Text("Escriba un comando...")
+                },
+                singleLine = true,
+                shape = RoundedCornerShape(14.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedTextColor = Color.White,
+                    unfocusedTextColor = Color.White,
+                    cursorColor = blue,
+                    focusedBorderColor = blue,
+                    unfocusedBorderColor = blue.copy(alpha = 0.4f)
+                ),
+                keyboardOptions = KeyboardOptions(
+                    imeAction = ImeAction.Send
+                ),
+                keyboardActions = KeyboardActions(
+                    onSend = { send() }
+                )
+            )
+
+            Spacer(Modifier.width(7.dp))
+
+            Button(
+                onClick = { send() },
+                shape = RoundedCornerShape(14.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = Color(0xFF07547B)
+                )
+            ) {
+                Text("Enviar")
+            }
+        }
+    }
+}
