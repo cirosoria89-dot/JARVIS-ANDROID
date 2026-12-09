@@ -28,11 +28,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.LifecycleEventObserver
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.time.LocalTime
@@ -250,13 +254,15 @@ fun JarvisScreen() {
         mutableStateOf(prefs.getString("user_name", "") ?: "")
     }
 
-var active by remember { mutableStateOf(false) }
-var listening by remember { mutableStateOf(false) }
-var thinking by remember { mutableStateOf(false) }
-var speaking by remember { mutableStateOf(false) }
-var conversationMode by rememberSaveable { mutableStateOf(false) }
+    var active by remember { mutableStateOf(false) }
+    var listening by remember { mutableStateOf(false) }
+    var thinking by remember { mutableStateOf(false) }
     var input by remember { mutableStateOf("") }
-    var voice by remember { mutableStateOf<VoiceManager?>
+    var voice by remember { mutableStateOf<VoiceManager?>(null) }
+    var conversationMode by remember { mutableStateOf(false) }
+    var speaking by remember { mutableStateOf(false) }
+    var awakeUntil by remember { mutableStateOf(0L) }
+    var restarts by remember { mutableStateOf(0) }
 
     val messages = remember {
         mutableStateListOf(Message(greeting(userName), false))
@@ -416,22 +422,65 @@ var conversationMode by rememberSaveable { mutableStateOf(false) }
 
     val latestHandle by rememberUpdatedState(handle)
 
-    DisposableEffect(Unit) {
-    val manager = VoiceManager(
-        context = context,
-        onListening = { listening = it },
-        onResult = { latestHandle(it) },
-        onError = { messages.add(Message(it, false)) },
-        onSpeaking = { speaking = it }
-    )
+    // Qué hacer con lo que se escucha: en modo manos libres solo se obedece
+    // si empieza con "Jarvis" (o si habla justo después de que Jarvis respondió).
+    val onHeard: (String) -> Unit = heard@{ heardText ->
+        restarts = 0
 
-    voice = manager
+        if (!conversationMode) {
+            latestHandle(heardText)
+            return@heard
+        }
 
-    onDispose {
-        manager.destroy()
-        voice = null
+        val now = System.currentTimeMillis()
+        val wake = WakeWord.extract(heardText)
+
+        if (wake == null && now > awakeUntil) {
+            // Ruido o conversación ajena: se ignora y se sigue escuchando.
+            voice?.continueListening()
+            return@heard
+        }
+
+        val command = wake ?: heardText
+
+        if (WakeWord.isStop(command)) {
+            conversationMode = false
+            voice?.stopConversation()
+            reply("Escucha continua desactivada.")
+            return@heard
+        }
+
+        if (command.isEmpty()) {
+            reply("Dígame.")
+            return@heard
+        }
+
+        latestHandle(command)
     }
-}
+    val latestHeard by rememberUpdatedState(onHeard)
+
+    DisposableEffect(Unit) {
+        val manager = VoiceManager(
+            context = context,
+            onListening = {
+                listening = it
+                if (it) restarts = 0
+            },
+            onResult = { latestHeard(it) },
+            onError = { messages.add(Message(it, false)) },
+            onSpeaking = {
+                speaking = it
+                if (!it) awakeUntil = System.currentTimeMillis() + 8000
+            }
+        )
+
+        voice = manager
+
+        onDispose {
+            manager.destroy()
+            voice = null
+        }
+    }
 
     LaunchedEffect(voice) {
         if (voice != null) {
@@ -440,11 +489,25 @@ var conversationMode by rememberSaveable { mutableStateOf(false) }
         }
     }
 
-    val micPermission = rememberLauncherForActivityResult(
+    fun startConversationMode() {
+        conversationMode = true
+        restarts = 0
+        awakeUntil = 0L
+        messages.add(
+            Message(
+                "Escucha continua activada. Diga \"Jarvis\" seguido de su orden. " +
+                    "Para terminar diga \"Jarvis, deja de escuchar\".",
+                false
+            )
+        )
+        voice?.startConversation()
+    }
+
+    val conversationPermission = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
         if (granted) {
-            voice?.startListening()
+            startConversationMode()
         } else {
             messages.add(
                 Message("Sin permiso de micrófono no puedo escucharle.", false)
@@ -452,17 +515,64 @@ var conversationMode by rememberSaveable { mutableStateOf(false) }
         }
     }
 
-    fun talk() {
+    fun toggleConversation() {
+        if (conversationMode) {
+            conversationMode = false
+            voice?.stopConversation()
+            messages.add(Message("Escucha continua desactivada.", false))
+            return
+        }
+
         val allowed = ContextCompat.checkSelfPermission(
             context,
             Manifest.permission.RECORD_AUDIO
         ) == PackageManager.PERMISSION_GRANTED
 
         if (allowed) {
-            voice?.startListening()
+            startConversationMode()
         } else {
-            micPermission.launch(Manifest.permission.RECORD_AUDIO)
+            conversationPermission.launch(Manifest.permission.RECORD_AUDIO)
         }
+    }
+
+    // Red de seguridad: si la escucha se detiene sola, se reactiva.
+    LaunchedEffect(conversationMode, listening, speaking, thinking) {
+        if (conversationMode && !listening && !speaking && !thinking) {
+            delay(2500)
+            restarts += 1
+            if (restarts > 8) {
+                conversationMode = false
+                voice?.stopConversation()
+                messages.add(
+                    Message(
+                        "Desactivé la escucha continua porque no logro mantener el micrófono.",
+                        false
+                    )
+                )
+            } else {
+                voice?.continueListening()
+            }
+        }
+    }
+
+    // La pantalla no se apaga mientras escucha.
+    val view = LocalView.current
+    DisposableEffect(conversationMode) {
+        view.keepScreenOn = conversationMode
+        onDispose { view.keepScreenOn = false }
+    }
+
+    // Si la app sale de pantalla, la escucha continua se apaga (Android no permite el micrófono atrás).
+    DisposableEffect(Unit) {
+        val owner = context as? LifecycleOwner
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP && conversationMode) {
+                conversationMode = false
+                voice?.stopConversation()
+            }
+        }
+        owner?.lifecycle?.addObserver(observer)
+        onDispose { owner?.lifecycle?.removeObserver(observer) }
     }
 
     fun send() {
@@ -482,6 +592,8 @@ var conversationMode by rememberSaveable { mutableStateOf(false) }
     val status = when {
         thinking -> "PROCESANDO..."
         listening -> "ESCUCHANDO..."
+        speaking -> "HABLANDO..."
+        conversationMode -> "MODO CONVERSACIÓN"
         else -> "SISTEMA EN LÍNEA"
     }
 
@@ -535,10 +647,10 @@ var conversationMode by rememberSaveable { mutableStateOf(false) }
             DashboardPanel(
                 "RECONOCIMIENTO",
                 when {
-    listening -> "ESCUCHANDO"
-    speaking -> "HABLANDO"
-    conversationMode -> "CONVERSANDO"
-    else -> "EN ESPERA"
+                    listening -> "ESCUCHANDO"
+                    speaking -> "HABLANDO"
+                    conversationMode -> "CONVERSANDO"
+                    else -> "EN ESPERA"
                 },
                 "Sistema de voz",
                 Modifier.weight(1f)
@@ -631,28 +743,28 @@ var conversationMode by rememberSaveable { mutableStateOf(false) }
 
         Spacer(Modifier.height(8.dp))
 
-        // BOTÓN DE VOZ
+        // BOTÓN DEL MODO CONVERSACIÓN
         Button(
-    onClick = { talk() },
-    modifier = Modifier.fillMaxWidth(),
-    shape = RoundedCornerShape(14.dp),
-    colors = ButtonDefaults.buttonColors(
-        containerColor = if (conversationMode) {
-            Color(0xFFB83232)
-        } else {
-            Color(0xFF00A9D6)
-        },
-        contentColor = Color.White
-    )
-) {
-    Text(
-        if (conversationMode) {
-            "⏹  DETENER ESCUCHA"
-        } else {
-            "🎤  ACTIVAR MODO CONVERSACIÓN"
-        },
-        letterSpacing = 1.sp
-    )
+            onClick = { toggleConversation() },
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(14.dp),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = if (conversationMode) {
+                    Color(0xFFB83232)
+                } else {
+                    Color(0xFF00A9D6)
+                },
+                contentColor = Color.White
+            )
+        ) {
+            Text(
+                if (conversationMode) {
+                    "⏹  DETENER ESCUCHA"
+                } else {
+                    "🎤  ACTIVAR MODO CONVERSACIÓN"
+                },
+                letterSpacing = 1.sp
+            )
         }
 
         Spacer(Modifier.height(7.dp))
