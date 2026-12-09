@@ -633,22 +633,26 @@ var conversationMode by rememberSaveable { mutableStateOf(false) }
 
         // BOTÓN DE VOZ
         Button(
-            onClick = { talk() },
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(14.dp),
-            colors = ButtonDefaults.buttonColors(
-                containerColor = if (listening) {
-                    Color(0xFF087FA5)
-                } else {
-                    Color(0xFF00A9D6)
-                },
-                contentColor = Color.White
-            )
-        ) {
-            Text(
-                if (listening) "ESCUCHANDO..." else "🎤  ACTIVAR VOZ",
-                letterSpacing = 1.sp
-            )
+    onClick = { talk() },
+    modifier = Modifier.fillMaxWidth(),
+    shape = RoundedCornerShape(14.dp),
+    colors = ButtonDefaults.buttonColors(
+        containerColor = if (conversationMode) {
+            Color(0xFFB83232)
+        } else {
+            Color(0xFF00A9D6)
+        },
+        contentColor = Color.White
+    )
+) {
+    Text(
+        if (conversationMode) {
+            "⏹  DETENER ESCUCHA"
+        } else {
+            "🎤  ACTIVAR MODO CONVERSACIÓN"
+        },
+        letterSpacing = 1.sp
+    )
         }
 
         Spacer(Modifier.height(7.dp))
