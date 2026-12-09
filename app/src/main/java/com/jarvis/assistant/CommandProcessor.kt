@@ -51,7 +51,7 @@ object CommandProcessor {
     fun process(context: Context, input: String): String {
         val text = normalize(input)
         val words = text.split(" ")
-
+                ExtraCommands.process(context, input)?.let { return it }
         val alarmMatch = alarmCommand.find(text)
         val callMatch = callCommand.find(text)
         val mapMatch = mapCommand.find(text)
