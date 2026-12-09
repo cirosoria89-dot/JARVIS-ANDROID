@@ -34,12 +34,56 @@ class MessageFlow(private val context: Context) {
     private class Command(val whatsapp: Boolean, val target: String, val body: String)
     private class Contact(val name: String, val number: String, val mobile: Boolean)
     private class PendingSms(val name: String, val number: String, val body: String)
+    private class Suggestion(val command: Command, val name: String)
 
     private var waiting: Command? = null
     private var pendingSms: PendingSms? = null
+    private var suggestion: Suggestion? = null
 
     /** Devuelve true si el texto era una orden de mensaje (o la confirmación de un SMS). */
     fun handle(text: String): Boolean {
+        // Respuesta a "¿Quiso decir...?" de una llamada.
+        val callName = ContactMatcher.pendingCall
+        if (callName != null) {
+            ContactMatcher.pendingCall = null
+            val answer = fold(text).replace(Regex("[^a-z ]"), "").trim()
+            when {
+                answer in YES_WORDS -> {
+                    val result = CallHelper.call(context, callName)
+                    reply(
+                        if (result == CallHelper.NEEDS_PERMISSION) {
+                            "Necesito permiso para llamar."
+                        } else {
+                            result
+                        }
+                    )
+                    return true
+                }
+                answer in NO_WORDS -> {
+                    reply("De acuerdo, cancelado.")
+                    return true
+                }
+            }
+        }
+
+        // Respuesta a "¿Quiso decir...?" de un mensaje.
+        val suggested = suggestion
+        if (suggested != null) {
+            suggestion = null
+            val answer = fold(text).replace(Regex("[^a-z ]"), "").trim()
+            when {
+                answer in YES_WORDS -> {
+                    val old = suggested.command
+                    execute(Command(old.whatsapp, suggested.name, old.body))
+                    return true
+                }
+                answer in NO_WORDS -> {
+                    reply("De acuerdo, cancelado.")
+                    return true
+                }
+            }
+        }
+
         val sms = pendingSms
         if (sms != null) {
             pendingSms = null
@@ -112,7 +156,7 @@ class MessageFlow(private val context: Context) {
             number = command.target.filter { it.isDigit() || it == '+' }
             name = number
         } else {
-            val found = lookup(command.target) ?: return
+            val found = lookup(command) ?: return
             name = found.first
             number = found.second
         }
@@ -183,11 +227,24 @@ class MessageFlow(private val context: Context) {
         return cleaned.count { it.isDigit() } >= 3 && cleaned.all { it.isDigit() || it == '+' }
     }
 
-    private fun lookup(target: String): Pair<String, String>? {
+    private fun lookup(command: Command): Pair<String, String>? {
+        val target = command.target
         val query = clean(target)
         val byName = findContacts(query).groupBy { it.name }
         if (byName.isEmpty()) {
-            reply("No encontré ningún contacto llamado $target.")
+            val options = ContactMatcher.suggest(context, target)
+            when {
+                options.isEmpty() ->
+                    reply("No encontré ningún contacto llamado $target.")
+                options.size == 1 -> {
+                    suggestion = Suggestion(command, options[0])
+                    reply("No encontré a $target. ¿Quiso decir ${options[0]}? Diga sí o no.")
+                }
+                else -> {
+                    val names = options.joinToString(", ")
+                    reply("No encontré a $target. ¿Quiso decir $names? Indíqueme el nombre completo.")
+                }
+            }
             return null
         }
 
