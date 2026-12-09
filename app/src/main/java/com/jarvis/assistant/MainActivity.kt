@@ -534,7 +534,12 @@ var conversationMode by rememberSaveable { mutableStateOf(false) }
         ) {
             DashboardPanel(
                 "RECONOCIMIENTO",
-                if (listening) "ESCUCHANDO" else "EN ESPERA",
+                when {
+    listening -> "ESCUCHANDO"
+    speaking -> "HABLANDO"
+    conversationMode -> "CONVERSANDO"
+    else -> "EN ESPERA"
+                },
                 "Sistema de voz",
                 Modifier.weight(1f)
             )
