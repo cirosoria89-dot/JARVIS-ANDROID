@@ -417,20 +417,21 @@ var conversationMode by rememberSaveable { mutableStateOf(false) }
     val latestHandle by rememberUpdatedState(handle)
 
     DisposableEffect(Unit) {
-        val manager = VoiceManager(
-            context = context,
-            onListening = { listening = it },
-            onResult = { latestHandle(it) },
-            onError = { messages.add(Message(it, false)) }
-        )
+    val manager = VoiceManager(
+        context = context,
+        onListening = { listening = it },
+        onResult = { latestHandle(it) },
+        onError = { messages.add(Message(it, false)) },
+        onSpeaking = { speaking = it }
+    )
 
-        voice = manager
+    voice = manager
 
-        onDispose {
-            manager.destroy()
-            voice = null
-        }
+    onDispose {
+        manager.destroy()
+        voice = null
     }
+}
 
     LaunchedEffect(voice) {
         if (voice != null) {
