@@ -1,4 +1,3 @@
-
 package com.jarvis.assistant
 
 import android.content.Context
@@ -78,6 +77,9 @@ class VoiceManager(
         if (!ttsReady) return
 
         handler.removeCallbacks(listenAgain)
+        // Mientras habla no escucha, para no oírse a sí mismo.
+        recognizer?.cancel()
+        onListening(false)
         onSpeaking(true)
 
         tts?.speak(
