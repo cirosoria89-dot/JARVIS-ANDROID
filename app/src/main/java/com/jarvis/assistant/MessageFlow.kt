@@ -39,6 +39,7 @@ class MessageFlow(private val context: Context) {
     private var waiting: Command? = null
     private var pendingSms: PendingSms? = null
     private var suggestion: Suggestion? = null
+    private var waitingWeather: String? = null
 
     /** Devuelve true si el texto era una orden de mensaje (o la confirmación de un SMS). */
     fun handle(text: String): Boolean {
@@ -101,7 +102,14 @@ class MessageFlow(private val context: Context) {
             }
         }
 
-        val command = parse(text) ?: return false
+        val command = parse(text)
+        if (command == null) {
+            if (WeatherHelper.isWeatherQuestion(text)) {
+                startWeather(text)
+                return true
+            }
+            return false
+        }
         val missing = missingPermissions(command)
         if (missing.isNotEmpty()) {
             waiting = command
@@ -112,7 +120,27 @@ class MessageFlow(private val context: Context) {
         return true
     }
 
+    private fun startWeather(text: String) {
+        if (!WeatherHelper.needsLocation(text) || WeatherHelper.hasLocationPermission(context)) {
+            WeatherHelper.report(context, text) { answer -> reply(answer) }
+        } else {
+            waitingWeather = text
+            requestPermissions(WeatherHelper.LOCATION_PERMISSIONS)
+        }
+    }
+
     fun onPermissionsResult() {
+        val weatherText = waitingWeather
+        if (weatherText != null) {
+            waitingWeather = null
+            if (WeatherHelper.hasLocationPermission(context)) {
+                WeatherHelper.report(context, weatherText) { answer -> reply(answer) }
+            } else {
+                reply("Sin el permiso de ubicación no puedo consultar el clima.")
+            }
+            return
+        }
+
         val command = waiting ?: return
         waiting = null
         if (missingPermissions(command).isNotEmpty()) {
