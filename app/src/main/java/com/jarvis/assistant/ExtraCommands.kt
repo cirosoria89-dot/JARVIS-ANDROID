@@ -25,6 +25,8 @@ object ExtraCommands {
 
     /** Devuelve la respuesta, o null si el texto no es uno de estos comandos. */
     fun process(context: Context, input: String): String? {
+        Notebook.process(context, input)?.let { return it }
+
         val text = fold(input)
         val words = text.split(" ")
 
