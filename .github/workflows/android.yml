@@ -40,6 +40,15 @@ jobs:
             echo "Sin secretos: se usa la firma de prueba"
           fi
 
+      - name: Descargar modelo de voz en español (Vosk, gratis)
+        run: |
+          mkdir -p app/src/main/assets
+          curl --retry 5 --retry-delay 5 -fL -o "$RUNNER_TEMP/modelo.zip" \
+            https://alphacephei.com/vosk/models/vosk-model-small-es-0.42.zip
+          unzip -q "$RUNNER_TEMP/modelo.zip" -d "$RUNNER_TEMP/modelo"
+          mv "$RUNNER_TEMP/modelo/vosk-model-small-es-0.42" app/src/main/assets/model-es
+          du -sh app/src/main/assets/model-es
+
       - name: Compilar JARVIS
         run: gradle :app:assembleDebug
 
