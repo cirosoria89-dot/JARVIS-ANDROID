@@ -74,7 +74,24 @@ object WeatherHelper {
             return
         }
 
+        if (!AppState.visible) {
+            // Con la app en segundo plano Android no entrega la ubicación: se usa la última guardada.
+            val saved = savedLocation(context)
+            if (saved == null) {
+                onDone(
+                    "Todavía no tengo una ubicación guardada. " +
+                        "Pídame el clima una vez con la aplicación abierta."
+                )
+            } else {
+                runInBackground(onDone) {
+                    forecast(saved.latitude, saved.longitude, "en su ubicación", day, rain)
+                }
+            }
+            return
+        }
+
         locate(context) { location ->
+            if (location != null) saveLocation(context, location)
             if (location == null) {
                 onDone(
                     "No pude obtener su ubicación. " +
@@ -89,6 +106,23 @@ object WeatherHelper {
     }
 
     // ---------- Ubicación ----------
+
+    private fun saveLocation(context: Context, location: Location) {
+        context.getSharedPreferences("jarvis", Context.MODE_PRIVATE).edit()
+            .putString("last_lat", location.latitude.toString())
+            .putString("last_lon", location.longitude.toString())
+            .apply()
+    }
+
+    private fun savedLocation(context: Context): Location? {
+        val prefs = context.getSharedPreferences("jarvis", Context.MODE_PRIVATE)
+        val lat = prefs.getString("last_lat", null)?.toDoubleOrNull() ?: return null
+        val lon = prefs.getString("last_lon", null)?.toDoubleOrNull() ?: return null
+        val location = Location("guardada")
+        location.latitude = lat
+        location.longitude = lon
+        return location
+    }
 
     @Suppress("DEPRECATION")
     private fun locate(context: Context, done: (Location?) -> Unit) {
