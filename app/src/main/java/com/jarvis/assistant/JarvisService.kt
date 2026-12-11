@@ -286,13 +286,18 @@ class JarvisService : Service() {
         Thread {
             try {
                 val dir = File(filesDir, MODEL_FOLDER)
-                val ready = File(dir, ".listo")
-                if (!ready.exists()) {
+
+                // Se comprueba que el modelo esté de verdad copiado (no solo una carpeta vacía).
+                if (!File(dir, "am").isDirectory) {
                     handler.post { updateStatus("Preparando el modelo de voz (solo la primera vez)...") }
                     dir.deleteRecursively()
                     copyAssets(MODEL_FOLDER, dir)
-                    ready.createNewFile()
                 }
+                if (!File(dir, "am").isDirectory) {
+                    dir.deleteRecursively()
+                    throw IOException("Este APK no trae el modelo de voz")
+                }
+
                 handler.post { updateStatus("Cargando el modelo de voz...") }
                 val loaded = Model(dir.absolutePath)
                 handler.post {
@@ -304,12 +309,27 @@ class JarvisService : Service() {
                     }
                 }
             } catch (e: Throwable) {
+                val reason = (e.message ?: e.javaClass.simpleName).take(160)
                 handler.post {
-                    updateStatus("No pude cargar el modelo de voz.")
+                    showError("No pude cargar el modelo de voz: $reason")
                     stopSelf()
                 }
             }
         }.start()
+    }
+
+    // Aviso que queda visible aunque el servicio se cierre, para saber qué pasó.
+    private fun showError(text: String) {
+        val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        val notification = NotificationCompat.Builder(this, CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.ic_btn_speak_now)
+            .setContentTitle("J.A.R.V.I.S. no pudo iniciar")
+            .setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setAutoCancel(true)
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .build()
+        manager.notify(NOTIFICATION_ID + 1, notification)
     }
 
     private fun copyAssets(path: String, target: File) {
