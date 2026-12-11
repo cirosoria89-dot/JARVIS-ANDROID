@@ -262,6 +262,7 @@ fun JarvisScreen() {
     var speaking by remember { mutableStateOf(false) }
     var awakeUntil by remember { mutableStateOf(0L) }
     var restarts by remember { mutableStateOf(0) }
+    var musicHold by remember { mutableStateOf(false) }
 
     val messages = remember {
         mutableStateListOf(Message(greeting(userName), false))
@@ -304,6 +305,32 @@ fun JarvisScreen() {
                 reply(answer)
             }
         }
+    }
+
+    // Prueba una orden con los comandos locales. Devuelve true si la resolvió.
+    fun tryLocal(candidate: String): Boolean {
+        if (flow.handle(candidate)) return true
+
+        val local = CommandProcessor.process(context, candidate)
+
+        if (local == CallHelper.NEEDS_PERMISSION) {
+            pendingCall = candidate
+
+            callPermissions.launch(
+                arrayOf(
+                    Manifest.permission.READ_CONTACTS,
+                    Manifest.permission.CALL_PHONE
+                )
+            )
+            return true
+        }
+
+        if (local != CommandProcessor.UNKNOWN) {
+            reply(local)
+            return true
+        }
+
+        return false
     }
 
     val handle: (String) -> Unit = handle@{ raw ->
@@ -375,26 +402,11 @@ fun JarvisScreen() {
             return@handle
         }
 
-        if (flow.handle(text)) return@handle
+        if (tryLocal(text)) return@handle
 
-        val local = CommandProcessor.process(context, text)
-
-        if (local == CallHelper.NEEDS_PERMISSION) {
-            pendingCall = text
-
-            callPermissions.launch(
-                arrayOf(
-                    Manifest.permission.READ_CONTACTS,
-                    Manifest.permission.CALL_PHONE
-                )
-            )
-            return@handle
-        }
-
-        if (local != CommandProcessor.UNKNOWN) {
-            reply(local)
-            return@handle
-        }
+        // Formas más naturales de pedir lo mismo ("poneme música", "podrías abrir...").
+        val alternative = Understanding.rewrite(text)
+        if (alternative != null && tryLocal(alternative)) return@handle
 
         val key = prefs.getString("groq_key", "") ?: ""
 
@@ -415,7 +427,16 @@ fun JarvisScreen() {
         scope.launch {
             val answer = GroqClient.ask(key, history, userName)
             thinking = false
-            reply(answer)
+
+            // La IA tradujo la frase a una orden que Jarvis sabe ejecutar.
+            if (answer.trimStart().startsWith("CMD:")) {
+                val command = answer.trimStart().removePrefix("CMD:").trim()
+                if (!tryLocal(command)) {
+                    reply("Entendí su pedido, pero todavía no sé hacerlo.")
+                }
+            } else {
+                reply(answer)
+            }
         }
     }
 
@@ -470,7 +491,8 @@ fun JarvisScreen() {
             onSpeaking = {
                 speaking = it
                 if (!it) awakeUntil = System.currentTimeMillis() + 8000
-            }
+            },
+            onMusicHold = { musicHold = it }
         )
 
         voice = manager
@@ -517,6 +539,7 @@ fun JarvisScreen() {
     fun toggleConversation() {
         if (conversationMode) {
             conversationMode = false
+            musicHold = false
             voice?.stopConversation()
             messages.add(Message("Escucha continua desactivada.", false))
             return
@@ -535,8 +558,8 @@ fun JarvisScreen() {
     }
 
     // Red de seguridad: si la escucha se detiene sola, se reactiva.
-    LaunchedEffect(conversationMode, listening, speaking, thinking) {
-        if (conversationMode && !listening && !speaking && !thinking) {
+    LaunchedEffect(conversationMode, listening, speaking, thinking, musicHold) {
+        if (conversationMode && !listening && !speaking && !thinking && !musicHold) {
             delay(2500)
             restarts += 1
             if (restarts > 8) {
@@ -592,6 +615,7 @@ fun JarvisScreen() {
         thinking -> "PROCESANDO..."
         listening -> "ESCUCHANDO..."
         speaking -> "HABLANDO..."
+        conversationMode && musicHold -> "MÚSICA SONANDO"
         conversationMode -> "MODO CONVERSACIÓN"
         else -> "SISTEMA EN LÍNEA"
     }
@@ -726,27 +750,62 @@ fun JarvisScreen() {
         Spacer(Modifier.height(8.dp))
 
         // BOTÓN DEL MODO CONVERSACIÓN
-        Button(
-            onClick = { toggleConversation() },
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(14.dp),
-            colors = ButtonDefaults.buttonColors(
-                containerColor = if (conversationMode) {
-                    Color(0xFFB83232)
-                } else {
-                    Color(0xFF00A9D6)
-                },
-                contentColor = Color.White
-            )
-        ) {
-            Text(
-                if (conversationMode) {
-                    "⏹  DETENER ESCUCHA"
-                } else {
-                    "🎤  ACTIVAR MODO CONVERSACIÓN"
-                },
-                letterSpacing = 1.sp
-            )
+        if (conversationMode && musicHold) {
+            // Con música sonando no se escucha sola (pausaría la música): se toca para hablar.
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Button(
+                    onClick = {
+                        awakeUntil = System.currentTimeMillis() + 15000
+                        voice?.listenOnce()
+                    },
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Color(0xFF00A9D6),
+                        contentColor = Color.White
+                    )
+                ) {
+                    Text("🎤  HABLAR", letterSpacing = 1.sp)
+                }
+
+                Button(
+                    onClick = { toggleConversation() },
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Color(0xFFB83232),
+                        contentColor = Color.White
+                    )
+                ) {
+                    Text("⏹  DETENER", letterSpacing = 1.sp)
+                }
+            }
+        } else {
+            Button(
+                onClick = { toggleConversation() },
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(14.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = if (conversationMode) {
+                        Color(0xFFB83232)
+                    } else {
+                        Color(0xFF00A9D6)
+                    },
+                    contentColor = Color.White
+                )
+            ) {
+                Text(
+                    if (conversationMode) {
+                        "⏹  DETENER ESCUCHA"
+                    } else {
+                        "🎤  ACTIVAR MODO CONVERSACIÓN"
+                    },
+                    letterSpacing = 1.sp
+                )
+            }
         }
 
         Spacer(Modifier.height(7.dp))
