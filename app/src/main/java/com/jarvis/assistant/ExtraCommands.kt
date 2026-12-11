@@ -8,6 +8,15 @@ import android.os.BatteryManager
 import android.view.KeyEvent
 import java.text.Normalizer
 
+/** Estado de la música, compartido con VoiceManager para no cortarla al escuchar. */
+object MusicState {
+    /** True si el usuario pidió pausar: no hay que reanudarla sola. */
+    @Volatile var userPaused = false
+
+    /** Momento en que se pidió reproducir (la música tarda un instante en sonar). */
+    @Volatile var requestedAt = 0L
+}
+
 /** Comandos extra: volumen, música, batería, calculadora, moneda y dado. */
 object ExtraCommands {
 
@@ -119,6 +128,13 @@ object ExtraCommands {
                 answer = "Reproduciendo."
             }
             else -> return null
+        }
+
+        if (code == KeyEvent.KEYCODE_MEDIA_PAUSE) {
+            MusicState.userPaused = true
+        } else {
+            MusicState.userPaused = false
+            MusicState.requestedAt = System.currentTimeMillis()
         }
 
         val audio = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
