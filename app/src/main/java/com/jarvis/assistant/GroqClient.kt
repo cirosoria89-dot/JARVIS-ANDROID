@@ -26,8 +26,30 @@ object GroqClient {
             "la calma y la ironía sutil de ese personaje. " + who +
             "Tus respuestas se leen en voz alta: usá máximo 3 oraciones cortas, " +
             "sin listas, sin markdown y sin emojis. " +
-            "Si no sabés algo o no podés consultarlo en tiempo real, decilo con honestidad."
+            "Si no sabés algo o no podés consultarlo en tiempo real, decilo con honestidad. " +
+            COMMAND_RULES
     }
+
+    // La IA también sirve de intérprete: si el usuario pide una acción del teléfono,
+    // responde con una orden exacta que la app ejecuta sola.
+    private const val COMMAND_RULES =
+        "IMPORTANTE: si el usuario pide claramente una acción del teléfono que esté en esta lista, " +
+            "respondé ÚNICAMENTE con la línea CMD: seguida de la orden exacta, sin nada más. " +
+            "Órdenes posibles: " +
+            "abre <app o ajuste> | llama a <contacto> | " +
+            "manda un whatsapp a <contacto> que <mensaje> | manda un sms a <contacto> que <mensaje> | " +
+            "enciende la linterna | apaga la linterna | " +
+            "alarma a las <hora> | temporizador de <n> minutos | " +
+            "recuérdame a las <hora> <tarea> | recuérdame en <n> minutos <tarea> | " +
+            "anota que <texto> | mis notas | " +
+            "reproduce la música | pausa la música | siguiente canción | canción anterior | " +
+            "sube el volumen | baja el volumen | volumen al <n> | " +
+            "cuánta batería tengo | cuánto es <cuenta> | " +
+            "qué clima hace | va a llover mañana | qué clima hace en <ciudad> | " +
+            "qué hora es | qué día es hoy | " +
+            "busca <tema> en google | busca <tema> en youtube | cómo llego a <lugar>. " +
+            "Ejemplo: si dicen \"fijate si me llegó batería\" respondés CMD: cuánta batería tengo. " +
+            "Si el usuario solo conversa o pregunta algo, respondé normal y nunca uses CMD."
 
     suspend fun ask(
         apiKey: String,
