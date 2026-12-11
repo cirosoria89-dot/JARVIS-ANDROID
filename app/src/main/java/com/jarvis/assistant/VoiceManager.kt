@@ -2,6 +2,7 @@ package com.jarvis.assistant
 
 import android.content.Context
 import android.content.Intent
+import android.media.AudioManager
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -10,6 +11,7 @@ import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
+import android.view.KeyEvent
 import java.util.Locale
 
 class VoiceManager(
@@ -17,19 +19,63 @@ class VoiceManager(
     private val onListening: (Boolean) -> Unit,
     private val onResult: (String) -> Unit,
     private val onError: (String) -> Unit,
-    private val onSpeaking: (Boolean) -> Unit = {}
+    private val onSpeaking: (Boolean) -> Unit = {},
+    private val onMusicHold: (Boolean) -> Unit = {}
 ) {
     private var recognizer: SpeechRecognizer? = null
     private var tts: TextToSpeech? = null
     private var ttsReady = false
     private var conversationMode = false
+    private var resumeMusic = false
+
+    private val audio = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
 
     private val handler = Handler(Looper.getMainLooper())
 
-    private val listenAgain = Runnable {
-        if (conversationMode) {
-            startListeningInternal()
+    private val listenAgain = Runnable { tryListen() }
+
+    // Escuchar le quita el audio a la música y la pausa. Por eso, mientras suena
+    // música, no se escucha sola: hay que tocar el botón para hablarle.
+    private fun musicBlocks(): Boolean =
+        audio.isMusicActive ||
+            System.currentTimeMillis() - MusicState.requestedAt < 4000
+
+    private fun tryListen() {
+        if (!conversationMode) return
+
+        if (resumeMusic) {
+            resumeMusic = false
+            if (!MusicState.userPaused && !audio.isMusicActive) {
+                sendMediaKey(KeyEvent.KEYCODE_MEDIA_PLAY)
+                MusicState.requestedAt = System.currentTimeMillis()
+            }
         }
+
+        if (musicBlocks()) {
+            onMusicHold(true)
+            handler.removeCallbacks(listenAgain)
+            handler.postDelayed(listenAgain, 1500)
+            return
+        }
+
+        onMusicHold(false)
+        startListeningInternal()
+    }
+
+    private fun sendMediaKey(code: Int) {
+        audio.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, code))
+        audio.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_UP, code))
+    }
+
+    /** Escucha una sola orden aunque suene música, y después la reanuda. */
+    fun listenOnce() {
+        handler.removeCallbacks(listenAgain)
+        // Si suena música, es que el usuario la quiere: se la reanuda después.
+        if (audio.isMusicActive) MusicState.userPaused = false
+        resumeMusic = audio.isMusicActive
+        onMusicHold(false)
+        recognizer?.cancel()
+        startListeningInternal()
     }
 
     init {
@@ -97,10 +143,12 @@ class VoiceManager(
 
     fun stopConversation() {
         conversationMode = false
+        resumeMusic = false
         handler.removeCallbacks(listenAgain)
         recognizer?.cancel()
         onListening(false)
         onSpeaking(false)
+        onMusicHold(false)
     }
 
     fun continueListening() {
@@ -122,7 +170,11 @@ class VoiceManager(
             }
         }
 
-        startListeningInternal()
+        if (conversationMode) {
+            tryListen()
+        } else {
+            startListeningInternal()
+        }
     }
 
     private fun startListeningInternal() {
@@ -143,6 +195,7 @@ class VoiceManager(
             )
             putExtra(RecognizerIntent.EXTRA_LANGUAGE, "es-AR")
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false)
+            putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5)
         }
 
         try {
@@ -192,9 +245,11 @@ class VoiceManager(
         override fun onResults(results: Bundle?) {
             onListening(false)
 
-            val text = results
+            // Entre las alternativas se prefiere la que contiene "Jarvis".
+            val options = results
                 ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-                ?.firstOrNull()
+            val text = options?.firstOrNull { WakeWord.extract(it) != null }
+                ?: options?.firstOrNull()
 
             if (text.isNullOrBlank()) {
                 scheduleListening(500)
