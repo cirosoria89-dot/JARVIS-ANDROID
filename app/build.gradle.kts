@@ -14,6 +14,10 @@ android {
         targetSdk = 35
         versionCode = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
         versionName = "1.0"
+
+        ndk {
+            abiFilters += listOf("arm64-v8a", "armeabi-v7a")
+        }
     }
 
     signingConfigs {
@@ -58,4 +62,6 @@ dependencies {
     implementation("androidx.compose.ui:ui-graphics:1.7.6")
     implementation("androidx.compose.foundation:foundation:1.7.6")
     implementation("androidx.compose.material3:material3:1.3.1")
+    implementation("com.alphacephei:vosk-android:0.3.47")
+    implementation("net.java.dev.jna:jna:5.13.0@aar")
 }
