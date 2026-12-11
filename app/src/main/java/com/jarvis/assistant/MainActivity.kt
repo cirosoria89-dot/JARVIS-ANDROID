@@ -2,8 +2,12 @@ package com.jarvis.assistant
 
 import android.Manifest
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -41,6 +45,16 @@ import kotlinx.coroutines.launch
 import java.time.LocalTime
 
 class MainActivity : ComponentActivity() {
+    override fun onStart() {
+        super.onStart()
+        AppState.visible = true
+    }
+
+    override fun onStop() {
+        AppState.visible = false
+        super.onStop()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.statusBarColor = 0xFF020711.toInt()
@@ -263,6 +277,7 @@ fun JarvisScreen() {
     var awakeUntil by remember { mutableStateOf(0L) }
     var restarts by remember { mutableStateOf(0) }
     var musicHold by remember { mutableStateOf(false) }
+    var background by remember { mutableStateOf(JarvisService.running) }
 
     val messages = remember {
         mutableStateListOf(Message(greeting(userName), false))
@@ -511,6 +526,10 @@ fun JarvisScreen() {
     }
 
     fun startConversationMode() {
+        if (JarvisService.running) {
+            JarvisService.stop(context)
+            background = false
+        }
         conversationMode = true
         restarts = 0
         awakeUntil = 0L
@@ -554,6 +573,98 @@ fun JarvisScreen() {
             startConversationMode()
         } else {
             conversationPermission.launch(Manifest.permission.RECORD_AUDIO)
+        }
+    }
+
+    // Mantiene al día el estado del servicio de segundo plano.
+    LaunchedEffect(Unit) {
+        while (true) {
+            background = JarvisService.running
+            delay(1500)
+        }
+    }
+
+    fun startBackground() {
+        if (conversationMode) {
+            conversationMode = false
+            musicHold = false
+            voice?.stopConversation()
+        }
+
+        JarvisService.start(context)
+        background = true
+        messages.add(
+            Message(
+                "Escucha en segundo plano activada. Diga \"Jarvis\" seguido de su orden, " +
+                    "incluso con la pantalla apagada. Para detenerla, use el botón Detener " +
+                    "de la notificación o toque 2.º PLANO aquí.",
+                false
+            )
+        )
+
+        if (!prefs.getBoolean("background_setup", false)) {
+            prefs.edit().putBoolean("background_setup", true).apply()
+            messages.add(
+                Message(
+                    "Dos ajustes para que funcione bien. Primero, en la pantalla que se abre, " +
+                        "active \"Permitir sobre otras apps\" para J.A.R.V.I.S.; sin eso no puedo " +
+                        "abrir aplicaciones desde segundo plano. Segundo, en Ajustes, Aplicaciones, " +
+                        "J.A.R.V.I.S., Ahorro de batería, elija \"Sin restricciones\" para que el " +
+                        "sistema no me cierre.",
+                    false
+                )
+            )
+            if (!Settings.canDrawOverlays(context)) {
+                try {
+                    context.startActivity(
+                        Intent(
+                            Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                            Uri.parse("package:" + context.packageName)
+                        )
+                    )
+                } catch (e: Exception) {
+                    // Si la pantalla no existe en este teléfono, se sigue igual.
+                }
+            }
+        }
+    }
+
+    val backgroundPermissions = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) {
+        val microphone = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.RECORD_AUDIO
+        ) == PackageManager.PERMISSION_GRANTED
+
+        if (microphone) {
+            startBackground()
+        } else {
+            messages.add(Message("Sin permiso de micrófono no puedo escucharle.", false))
+        }
+    }
+
+    fun toggleBackground() {
+        if (background) {
+            JarvisService.stop(context)
+            background = false
+            messages.add(Message("Escucha en segundo plano desactivada.", false))
+            return
+        }
+
+        val needed = mutableListOf(Manifest.permission.RECORD_AUDIO)
+        if (Build.VERSION.SDK_INT >= 33) {
+            needed.add(Manifest.permission.POST_NOTIFICATIONS)
+        }
+
+        val allGranted = needed.all {
+            ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED
+        }
+
+        if (allGranted) {
+            startBackground()
+        } else {
+            backgroundPermissions.launch(needed.toTypedArray())
         }
     }
 
@@ -726,10 +837,17 @@ fun JarvisScreen() {
                 letterSpacing = 1.5.sp
             )
 
+            val chipColor = if (background) Color(0xFF36E6B0) else Color(0xFF648BA5)
+
             Text(
-                "CHAT",
-                color = Color(0xFF648BA5),
-                fontSize = 10.sp
+                if (background) "🛰 2.º PLANO: ACTIVO" else "🛰 2.º PLANO: APAGADO",
+                color = chipColor,
+                fontSize = 10.sp,
+                letterSpacing = 1.sp,
+                modifier = Modifier
+                    .clickable { toggleBackground() }
+                    .border(1.dp, chipColor.copy(alpha = 0.7f), RoundedCornerShape(10.dp))
+                    .padding(horizontal = 8.dp, vertical = 4.dp)
             )
         }
 
