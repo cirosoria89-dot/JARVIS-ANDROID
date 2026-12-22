@@ -1,0 +1,6 @@
+vosk
+sounddevice
+pyttsx3
+psutil
+pywin32; sys_platform == "win32"
+comtypes; sys_platform == "win32"
