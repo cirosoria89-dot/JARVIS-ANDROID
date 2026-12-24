@@ -19,6 +19,8 @@ def clean_for_speech(text):
 # ------------------------------------------------------------------ hablar
 
 class Speaker:
+    """Habla con las voces de Windows (SAPI). Cada frase se dice por separado y sin trabarse."""
+
     def __init__(self):
         self.q = queue.Queue()
         self.busy = threading.Event()
@@ -43,35 +45,71 @@ class Speaker:
     def is_speaking(self):
         return self.busy.is_set() or not self.q.empty() or (time.time() - self.last_end) < 0.6
 
-    def _run(self):
-        try:
-            import pyttsx3
-            engine = pyttsx3.init()
-            chosen = None
+    @staticmethod
+    def _is_spanish(info):
+        info = info.lower()
+        return any(k in info for k in ("es-es", "es_es", "es-mx", "es-ar", "spanish", "espa", "helena",
+                                        "pablo", "sabina", "raul", "laura", "zira_es"))
+
+    def _start_sapi(self):
+        import pythoncom
+        import win32com.client
+        pythoncom.CoInitialize()
+        voice_obj = win32com.client.Dispatch("SAPI.SpVoice")
+        chosen = None
+        voices = voice_obj.GetVoices()
+        for i in range(voices.Count):
+            v = voices.Item(i)
+            desc = v.GetDescription()
+            if self._is_spanish(desc):
+                chosen = v
+                if "pablo" in desc.lower() or "raul" in desc.lower():
+                    break
+        if chosen is not None:
+            voice_obj.Voice = chosen
+        voice_obj.Volume = 100
+        voice_obj.Rate = 0
+
+        def speak(text):
+            voice_obj.Speak(text)   # espera a que termine de hablar
+        return speak
+
+    def _start_pyttsx3(self):
+        import pyttsx3
+
+        def speak(text):
+            engine = pyttsx3.init()          # motor nuevo por frase: evita que se quede mudo
             for v in engine.getProperty("voices"):
-                info = (v.name + " " + str(v.id) + " " + " ".join(str(l) for l in (getattr(v, "languages", []) or []))).lower()
-                if "es-es" in info or "es_es" in info or "spanish" in info or "español" in info or "helena" in info or "pablo" in info or "sabina" in info or "raul" in info:
-                    chosen = v.id
-                    if "pablo" in info or "raul" in info:   # voz masculina si existe
-                        break
-            if chosen:
-                engine.setProperty("voice", chosen)
+                info = v.name + " " + str(v.id) + " " + " ".join(str(l) for l in (getattr(v, "languages", []) or []))
+                if self._is_spanish(info):
+                    engine.setProperty("voice", v.id)
+                    break
             engine.setProperty("rate", 160)
             engine.setProperty("volume", 1.0)
-        except Exception as e:
-            self.error = "No pude iniciar la voz: %s" % e
-            while True:
-                self.q.get()
-            return
+            engine.say(text)
+            engine.runAndWait()
+            engine.stop()
+        return speak
+
+    def _run(self):
+        speak = None
+        try:
+            speak = self._start_sapi()
+        except Exception as e1:
+            try:
+                speak = self._start_pyttsx3()
+            except Exception as e2:
+                self.error = "No pude iniciar la voz: %s / %s" % (e1, e2)
         while True:
             text = self.q.get()
+            if speak is None:
+                continue
             self.busy.set()
             try:
                 self.on_start()
-                engine.say(text)
-                engine.runAndWait()
-            except Exception:
-                pass
+                speak(text)
+            except Exception as e:
+                self.error = "Fallo al hablar: %s" % e
             finally:
                 self.last_end = time.time()
                 self.busy.clear()
